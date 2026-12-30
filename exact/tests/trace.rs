@@ -31,14 +31,14 @@ fn edition_named(v: &Value) -> Edition {
 }
 
 /// Performs a recorded action.
-fn perform(run: &mut Run, v: &Value) -> Result<(), Illegal> {
+/// A move of the player. Help from outside the rules and sorting the jokers are none.
+fn action(v: &Value) -> Option<Action> {
     let index = v["index"].as_u64().map_or(0, |i| i as u8 - 1);
     let area = v["area"].as_str().unwrap_or("");
     let cards = positions(&v["cards"]);
     let targets = positions(&v["targets"]);
     let source = v["rightmost"].as_u64().map(|i| i as u8 - 1);
-    let key = v["key"].as_str().unwrap_or("");
-    let action = match (v["act"].as_str().expect("act"), area) {
+    Some(match (v["act"].as_str().expect("act"), area) {
         ("select_blind", _) => Action::SelectBlind,
         ("skip_blind", _) => Action::SkipBlind,
         ("reroll_boss", _) => Action::RerollBoss,
@@ -65,7 +65,17 @@ fn perform(run: &mut Run, v: &Value) -> Result<(), Illegal> {
         },
         ("take", _) => Action::Take(index),
         ("skip_pack", _) => Action::SkipPack,
-        ("arrange_jokers", _) => {
+        _ => return None,
+    })
+}
+
+fn perform(run: &mut Run, v: &Value) -> Result<(), Illegal> {
+    if let Some(action) = action(v) {
+        return run.step(action);
+    }
+    let key = v["key"].as_str().unwrap_or("");
+    match v["act"].as_str().expect("act") {
+        "arrange_jokers" => {
             let order: Vec<_> = v["order"]
                 .as_array()
                 .unwrap()
@@ -73,45 +83,36 @@ fn perform(run: &mut Run, v: &Value) -> Result<(), Illegal> {
                 .map(position)
                 .collect();
             run.arrange_jokers(&order);
-            return Ok(());
         }
-        ("grant_joker", _) => {
+        "grant_joker" => {
             run.grant_joker(JokerKind::from_key(key).expect("joker"), edition_named(v));
-            return Ok(());
         }
-        ("grant_consumable", _) => {
+        "grant_consumable" => {
             run.grant_consumable(ConsumableKind::from_key(key).expect("consumable"));
-            return Ok(());
         }
-        ("grant_tag", _) => {
+        "grant_tag" => {
             run.grant_tag(TagKind::from_key(key).expect("tag"), None);
-            return Ok(());
         }
-        ("grant_dollars", _) => {
+        "grant_dollars" => {
             run.grant_dollars(number(&v["amount"]) as i64);
-            return Ok(());
         }
-        ("grant_boss", _) => {
+        "grant_boss" => {
             run.blinds.kinds[2] = BlindKind::from_key(key).expect("boss");
-            return Ok(());
         }
-        ("grant_voucher", _) => {
+        "grant_voucher" => {
             run.grant_voucher(VoucherKind::from_key(key).expect("voucher"));
-            return Ok(());
         }
-        ("grant_ante", _) => {
+        "grant_ante" => {
             run.state.ante += number(&v["amount"]) as i32;
-            return Ok(());
         }
-        ("grant_levels", _) => {
+        "grant_levels" => {
             for hand in Hand::ALL {
                 run.grant_levels(hand, number(&v["amount"]) as i32);
             }
-            return Ok(());
         }
-        (other, _) => panic!("unknown action {other}"),
-    };
-    run.step(action)
+        other => panic!("unknown action {other}"),
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -150,7 +151,6 @@ fn plain_joker(joker: &Joker) -> Joker {
     Joker {
         id: 0,
         in_deck: false,
-        face_down: false,
         pinned: false,
         ..*joker
     }
@@ -581,6 +581,11 @@ fn replay(recording: &mut Recording) -> (usize, Option<String>) {
             }
             if finished {
                 break;
+            }
+            for refused in line["refused"].as_array().into_iter().flatten() {
+                if action(refused).is_some_and(|a| run.is_legal(a)) {
+                    return (n, Some(format!("state {n}: allowed {refused}")));
+                }
             }
             if perform(&mut run, &line["action"]).is_err() {
                 return (n, Some(format!("state {n}: refused {}", line["action"])));

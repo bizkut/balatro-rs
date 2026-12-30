@@ -387,3 +387,35 @@ fn cards_and_editions_equal_the_game() {
         Enhancement::ALL.len()
     );
 }
+
+#[test]
+fn tags_and_packs_equal_the_game() {
+    let Some(source) = source() else { return };
+    let tags = table(&source, "self.P_TAGS = {");
+    let tags = ordered(&tags, "Tag");
+    assert_eq!(tags.len(), TAGS.len());
+    for (info, (key, theirs)) in TAGS.iter().zip(tags) {
+        assert_eq!((info.key, info.name), (key, theirs.get("name").str()));
+        let min_ante = match theirs.get("min_ante") {
+            Lua::Nil => 0.0,
+            ante => ante.num(),
+        };
+        assert_eq!(f64::from(info.min_ante), min_ante, "{key}");
+        let requires = info.requires.map_or(Lua::Nil, |k| Lua::Str(k.into()));
+        assert_eq!(requires, *theirs.get("requires"), "{key}");
+        same_config(key, info.config, theirs.get("config"));
+    }
+
+    let centers = table(&source, "self.P_CENTERS = {");
+    let packs = ordered(&centers, "Booster");
+    assert_eq!(packs.len(), PACKS.len());
+    for (info, (key, theirs)) in PACKS.iter().zip(packs) {
+        assert_eq!((info.key, info.name), (key, theirs.get("name").str()));
+        assert_eq!(format!("{:?}", info.set), theirs.get("kind").str(), "{key}");
+        assert_eq!(f64::from(info.cost), theirs.get("cost").num(), "{key}");
+        assert_eq!(info.weight, theirs.get("weight").num(), "{key}");
+        let config = theirs.get("config");
+        assert_eq!(f64::from(info.size), config.get("extra").num(), "{key}");
+        assert_eq!(f64::from(info.choose), config.get("choose").num(), "{key}");
+    }
+}

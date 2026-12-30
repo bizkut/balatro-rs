@@ -1384,6 +1384,8 @@ impl Run {
         let info = self.state.blind.kind.expect("a round has a blind").info();
         let is_boss = info.boss.is_some();
         let beaten = self.state.chips >= self.state.blind.chips;
+        // Counted before a perished Drunkard takes its discard back.
+        let unused = self.state.discards_left.max(0) as u32;
         if !self.end_of_round_jokers(is_boss, !beaten) {
             self.phase = Phase::Over;
             return;
@@ -1392,7 +1394,7 @@ impl Run {
             self.won = true;
         }
         let state = &mut self.state;
-        state.unused_discards += state.discards_left.max(0) as u32;
+        state.unused_discards += unused;
         if is_boss {
             // The loop of the game does not remember the order of the hand it found, so the last one wins ties.
             let played = |hand: Hand| state.hands[hand as usize].played;
@@ -1887,17 +1889,17 @@ impl Run {
         self.open_pack(offer.kind);
     }
 
-    /// `Card:open`.
+    /// `Card:open`. Hallucination decides at once, but its cards come after those of the pack.
     fn open_pack(&mut self, kind: PackKind) {
+        let room = self.state.consumable_slots - self.state.consumables.len() as i32;
+        let mut tarots = 0;
         for i in 0..self.state.jokers.len() {
             let act = resolve(&self.state.jokers, i);
-            if act.is_some_and(|a| a.kind == JokerKind::Hallucination) && self.has_consumable_room()
-            {
+            if act.is_some_and(|a| a.kind == JokerKind::Hallucination) && tarots < room {
                 let odds = const { JokerKind::Hallucination.number("extra") };
                 let key = Key::new("halu").number(self.state.ante);
                 if self.rng.unit(key) < self.state.probability / odds {
-                    let card = self.create_consumable(ConsumableSet::Tarot, "hal", false);
-                    self.add_consumable(card);
+                    tarots += 1;
                 }
             }
         }
@@ -1905,6 +1907,10 @@ impl Run {
         let mut cards = Vec::with_capacity(usize::from(info.size));
         for i in 0..info.size {
             cards.push(self.create_pack_card(info.set, i == 0));
+        }
+        for _ in 0..tarots {
+            let card = self.create_consumable(ConsumableSet::Tarot, "hal", false);
+            self.add_consumable(card);
         }
         let from = self.phase;
         self.phase = Phase::Pack;
