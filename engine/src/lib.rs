@@ -13,7 +13,7 @@ mod weights;
 
 pub use engine::{Decision, Engine, Memory, Samples};
 pub use hands::Choice;
-pub use play::{End, play};
+pub use play::{End, play, play_with};
 pub use shop::{Appraisal, Appraised, Appraiser};
 pub use view::View;
 pub use weights::{UnknownWeight, Weights};

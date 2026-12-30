@@ -1,7 +1,6 @@
 //! The engine's measurements of everything that can be bought, used or sold, for players that decide on their own.
 
-use super::{Build, Pools, Power, has_targets, power, real_cost, side_value};
-use crate::hands::MOST_CARDS;
+use super::{Build, Pools, Power, has_targets, judge, power, real_cost, side_value};
 use crate::shapes::{Shaping, Table};
 use crate::{Engine, Samples, View, Weights};
 use balatro_exact::{Cards, ConsumableKind, Hand, Item, Joker, JokerKind, RunState};
@@ -169,23 +168,9 @@ impl Appraiser {
         if same_cards && self.build.is_some() {
             return;
         }
-        let size = (super::hand_size(state) + 3).min(MOST_CARDS);
-        let mut cards = view.all_cards().to_vec();
-        let mut pools = Pools {
-            cards: Vec::with_capacity(size * self.engine.samples.build),
-            size: size.min(cards.len()),
-            shaping: Shaping::new(state),
-            shapes: Vec::with_capacity(self.engine.samples.build),
-        };
-        for _ in 0..self.engine.samples.build {
-            let pool = self.engine.random.pick(&mut cards, size);
-            pools.cards.extend_from_slice(pool);
-            let mut shapes = Vec::with_capacity(24);
-            pools.shaping.find_shapes(pool, &mut shapes);
-            pools.shapes.push(shapes);
-        }
         self.build = Some(Build {
-            pools,
+            pools: self.engine.pools(state, view.all_cards().to_vec()),
+            log: 0.0,
             now: Power {
                 log: 0.0,
                 dollars: 0.0,
@@ -301,17 +286,8 @@ impl Appraiser {
             hands: cache.hands,
             ..Appraisal::default()
         };
-        let w = &self.engine.weights;
-        let hands = f64::from(state.hands_per_round);
-        build.now = now;
-        build.strength = cache.real.exp() * hands * w.hand_share / view.boss_chips();
-        build.per_log = if build.strength < w.fair_from {
-            w.weak
-        } else if build.strength < w.strong_from {
-            w.fair
-        } else {
-            w.strong
-        };
+        (build.now, build.log) = (now, cache.real);
+        (build.strength, build.per_log) = judge(&self.engine.weights, view, cache.real);
         let per_log = build.per_log;
         result.strength = build.strength;
 

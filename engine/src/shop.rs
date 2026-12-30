@@ -42,6 +42,8 @@ struct Power {
 struct Build {
     pools: Pools,
     now: Power,
+    /// Average log of the best score as things are now.
+    log: f64,
     /// How many times over an average round would beat the next boss.
     strength: f64,
     /// Dollars that multiplying the score by e is worth.
@@ -122,6 +124,25 @@ fn power(w: &Weights, state: &RunState, jokers: Vec<Joker>, pools: &Pools, later
     }
 }
 
+/// How many times over an average round would beat the next boss, and the dollars that multiplying the score by e is
+/// worth. `log`: average log of the best score as things are now.
+fn judge(w: &Weights, view: &View, log: f64) -> (f64, f64) {
+    let state = view.state();
+    let hands = f64::from(state.hands_per_round);
+    let strength = log.exp() * hands * w.hand_share / view.boss_chips();
+    // Targets about double every ante, so power never stops mattering, but it matters most when the next boss looks
+    // dangerous.
+    let per_log = if strength < w.fair_from {
+        w.weak
+    } else if strength < w.strong_from {
+        w.fair
+    } else {
+        w.strong
+    };
+    let later = 1.0 + w.log_ante * f64::from(state.ante - 1).max(0.0);
+    (strength, per_log * later)
+}
+
 /// The jokers after buying `card` instead of `instead`.
 fn list_with(jokers: &[Joker], card: &Joker, instead: Option<usize>) -> Vec<Joker> {
     let kept = jokers.iter().enumerate();
@@ -133,10 +154,58 @@ fn rounds_left(state: &RunState) -> f64 {
     f64::from(((WIN_ANTE - state.ante) * 3 + 2).clamp(2, 9))
 }
 
+/// Jokers that multiply mult.
+fn multiplies(kind: JokerKind) -> bool {
+    use JokerKind::*;
+    matches!(
+        kind,
+        JokerStencil
+            | LoyaltyCard
+            | SteelJoker
+            | Blackboard
+            | Constellation
+            | Cavendish
+            | CardSharp
+            | Madness
+            | Vampire
+            | Hologram
+            | Baron
+            | Obelisk
+            | Photograph
+            | LuckyCat
+            | BaseballCard
+            | AncientJoker
+            | Ramen
+            | Campfire
+            | Acrobat
+            | Throwback
+            | Bloodstone
+            | GlassJoker
+            | FlowerPot
+            | TheIdol
+            | SeeingDouble
+            | HitTheRoad
+            | TheDuo
+            | TheTrio
+            | TheFamily
+            | TheOrder
+            | TheTribe
+            | DriversLicense
+            | Caino
+            | Triboulet
+            | Yorick
+            | Blueprint
+            | Brainstorm
+    )
+}
+
 /// What a joker is worth beyond its score.
 fn side_value(w: &Weights, state: &RunState, joker: &Joker) -> f64 {
     let kind = joker.kind as usize;
     let mut value = w.flat[kind] + w.joker_income[kind] * paid_rounds(w, state) * w.income;
+    if multiplies(joker.kind) || joker.edition == Edition::Polychrome {
+        value += w.x_mult;
+    }
     if joker.edition == Edition::Negative {
         value += w.negative;
     }
@@ -178,10 +247,14 @@ fn takes_hand(kind: ConsumableKind) -> bool {
 }
 
 impl Engine {
-    fn assess(&mut self, view: &View) -> Build {
-        let (w, state) = (&self.weights, view.state());
+    /// Average logarithm of the best score of a fresh hand with the current build.
+    pub fn power(&mut self, view: &View) -> f64 {
+        self.assess(view).log
+    }
+
+    /// Random hands out of these cards.
+    fn pools(&mut self, state: &RunState, mut cards: Vec<Card>) -> Pools {
         let size = (hand_size(state) + 3).min(MOST_CARDS);
-        let mut cards = view.all_cards().to_vec();
         let mut pools = Pools {
             cards: Vec::with_capacity(size * self.samples.build),
             size: size.min(cards.len()),
@@ -195,22 +268,20 @@ impl Engine {
             pools.shaping.find_shapes(pool, &mut shapes);
             pools.shapes.push(shapes);
         }
+        pools
+    }
+
+    fn assess(&mut self, view: &View) -> Build {
+        let state = view.state();
+        let pools = self.pools(state, view.all_cards().to_vec());
+        let w = &self.weights;
         let now = power(w, state, state.jokers.clone(), &pools, true);
         let real = power(w, state, state.jokers.clone(), &pools, false);
-        let hands = f64::from(state.hands_per_round);
-        let strength = real.log.exp() * hands * w.hand_share / view.boss_chips();
-        // Targets about double every ante, so power never stops mattering, but it matters most when the next boss
-        // looks dangerous.
-        let per_log = if strength < w.fair_from {
-            w.weak
-        } else if strength < w.strong_from {
-            w.fair
-        } else {
-            w.strong
-        };
+        let (strength, per_log) = judge(w, view, real.log);
         Build {
             pools,
             now,
+            log: real.log,
             strength,
             per_log,
         }
@@ -562,10 +633,45 @@ impl Engine {
         }
     }
 
+    /// The joker without which this round is easiest, once the blind is disabled.
+    fn least_joker(&mut self, view: &View) -> Option<usize> {
+        let mut state = view.state().clone();
+        state.blind.disabled = true;
+        let cards = state
+            .hand
+            .iter_mut()
+            .chain(&mut state.deck)
+            .chain(&mut state.discard);
+        cards.for_each(|card| card.debuff = card.perma_debuff);
+        let jokers = std::mem::take(&mut state.jokers);
+        let all: Vec<Card> = state.playing_cards().copied().collect();
+        let pools = self.pools(&state, all);
+        let sold = (0..jokers.len()).filter(|&i| !jokers[i].eternal);
+        let left = |i: usize| {
+            let mut kept = jokers.clone();
+            kept.remove(i);
+            power(&self.weights, &state, kept, &pools, false).log
+        };
+        sold.map(|i| (left(i), i))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, i)| i)
+    }
+
     /// Before the first hand: the best joker order, then consumables for the cards in hand.
     pub(crate) fn prepare_hand(&mut self, view: &View) -> Option<Decision> {
+        if let Some(sell) = self.sell_in_hand(view) {
+            return Some(Decision::Act(sell));
+        }
         let order = self.arrange(view);
         order.or_else(|| self.use_in_hand(view).map(Decision::Act))
+    }
+
+    /// A joker to sell to get rid of the Verdant Leaf.
+    pub fn sell_in_hand(&mut self, view: &View) -> Option<Action> {
+        let state = view.state();
+        let leaf = state.blind.is_active(BlindKind::VerdantLeaf);
+        let victim = (self.weights.sell_for_leaf > 0.0 && leaf).then(|| self.least_joker(view));
+        victim.flatten().map(|i| Action::SellJoker(i as u8))
     }
 
     /// A better order of the jokers, once per round and set of jokers.

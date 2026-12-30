@@ -1,6 +1,6 @@
 use crate::{Config, Observation, Profile};
 use balatro_engine::{Appraiser, Choice, Decision, Engine, Samples, View, Weights};
-use balatro_exact::{Phase, RunState};
+use balatro_exact::{BlindKind, Phase, RunState};
 
 /// What a run waits for.
 pub(crate) enum Look {
@@ -47,7 +47,8 @@ impl Seat {
 
     /// Whether there is anything to decide besides the only sensible play.
     fn is_open(&self, state: &RunState) -> bool {
-        self.choices.len() > 1 || !state.consumables.is_empty()
+        let leaf = state.blind.is_active(BlindKind::VerdantLeaf) && !state.jokers.is_empty();
+        self.choices.len() > 1 || !state.consumables.is_empty() || leaf
     }
 
     pub fn look(&mut self, view: &View) -> Look {
@@ -76,7 +77,8 @@ impl Seat {
     /// The action that the engine would choose after `look`. `None` when it is not among the possible ones.
     pub fn advise(&mut self, view: &View, seen: &Observation) -> Option<usize> {
         let action = if view.phase() == Phase::Hand {
-            let using = self.engine.use_in_hand(view);
+            let selling = self.engine.sell_in_hand(view);
+            let using = selling.or_else(|| self.engine.use_in_hand(view));
             using.or(self.choices.first().map(|choice| choice.action))
         } else {
             match self.engine.decide(view) {

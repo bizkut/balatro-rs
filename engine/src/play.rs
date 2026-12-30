@@ -1,4 +1,4 @@
-use crate::{Engine, View};
+use crate::{Decision, Engine, View};
 use balatro_exact::{Phase, Run};
 
 /// More decisions than any run needs; a run that reaches it goes around in circles.
@@ -20,11 +20,24 @@ pub struct End {
 /// # Panics
 /// When the engine does something that is not possible or never finishes, which are bugs.
 pub fn play(run: &mut Run, engine: &mut Engine) -> End {
+    play_with(run, engine, |_, _| {})
+}
+
+/// The same, and shows `watch` every decision before it is performed.
+///
+/// # Panics
+/// Like [`play`].
+pub fn play_with(
+    run: &mut Run,
+    engine: &mut Engine,
+    mut watch: impl FnMut(&Run, &Decision),
+) -> End {
     let mut decisions = 0;
     while !run.won && run.phase != Phase::Over {
         let Some(decision) = engine.decide(&View::new(run)) else {
             break;
         };
+        watch(run, &decision);
         assert!(
             decision.perform(run).is_ok(),
             "{}: {decision:?} is not possible in {:?}",
