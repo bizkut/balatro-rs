@@ -12,6 +12,7 @@ mod view;
 mod weights;
 
 pub use engine::{Decision, Engine, Memory, Samples};
+pub use hands::Choice;
 pub use play::{End, play};
 pub use shop::{Appraisal, Appraised, Appraiser};
 pub use view::View;

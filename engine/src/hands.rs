@@ -32,17 +32,22 @@ impl Candidate {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Choice {
-    action: Action,
-    /// Chance to win the blind.
-    value: f64,
+/// A play or discard that is worth considering.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Choice {
+    pub action: Action,
+    /// Estimated chance to win the blind.
+    pub value: f64,
     /// Average points of a play, 0 for a discard.
-    expected: f64,
+    pub expected: f64,
+    /// The poker hand of a play.
+    pub hand: Option<Hand>,
+    /// Dollars from playing it and from the cards that stay in hand, 0 unless it wins for certain.
+    pub dollars: f64,
 }
 
 impl Choice {
-    fn is_play(&self) -> bool {
+    pub fn is_play(&self) -> bool {
         matches!(self.action, Action::Play(_))
     }
 }
@@ -256,10 +261,17 @@ impl Engine {
 
     /// Decides between playing and discarding. `None` without any cards.
     pub(crate) fn decide_hand(&mut self, view: &View) -> Option<Action> {
+        let choices = self.consider_hand(view, false);
+        choices.first().map(|choice| choice.action)
+    }
+
+    /// Plays and discards that are worth considering, first the one that the engine chooses. Nothing without any cards.
+    /// `all`: more than one when a play wins for certain, the best of every poker hand.
+    pub fn consider_hand(&mut self, view: &View, all: bool) -> Vec<Choice> {
         let state = view.state();
         let hand = view.hand();
         if hand.is_empty() {
-            return None;
+            return Vec::new();
         }
         let (known, forced) = (view.known(), view.forced());
         let hidden: Vec<usize> = (0..hand.len()).filter(|i| known >> i & 1 == 0).collect();
@@ -274,11 +286,18 @@ impl Engine {
             let free = (0..hand.len()).filter(|i| forced >> i & 1 == 0);
             let more = free.take(5 - forced.count_ones().min(5) as usize);
             let cards = more.fold(forced, |m, i| m | 1 << i);
-            return Some(if known == 0 && discards > 0 {
+            let action = if known == 0 && discards > 0 {
                 Action::Discard(cards)
             } else {
                 Action::Play(cards)
-            });
+            };
+            return vec![Choice {
+                action,
+                value: 0.0,
+                expected: 0.0,
+                hand: None,
+                dollars: 0.0,
+            }];
         }
 
         // Exact scores of every possible play, best first.
@@ -342,8 +361,25 @@ impl Engine {
                 win = Some((value, *play));
             }
         }
-        if let Some((_, play)) = win {
-            return Some(Action::Play(play.cards));
+        if let Some((dollars, play)) = win {
+            let choice = |dollars, play: &Candidate| Choice {
+                action: Action::Play(play.cards),
+                value: 1.0,
+                expected: play.both() / 2.0,
+                hand: Some(play.hand),
+                dollars,
+            };
+            let mut choices = vec![choice(dollars, &play)];
+            if all {
+                let mut known = 1u16 << play.hand as u8;
+                for play in plays.iter().take_while(|p| p.score >= need) {
+                    if known >> play.hand as u8 & 1 == 0 {
+                        known |= 1 << play.hand as u8;
+                        choices.push(choice(side_value(&self.weights, view, play), play));
+                    }
+                }
+            }
+            return choices;
         }
 
         // 2. Compare the best plays and discards by the chance they leave to win the blind.
@@ -422,6 +458,8 @@ impl Engine {
                 action: Action::Play(play.cards),
                 value,
                 expected,
+                hand: Some(play.hand),
+                dollars: 0.0,
             });
         }
 
@@ -453,6 +491,8 @@ impl Engine {
                     action: Action::Discard(drop),
                     value,
                     expected: 0.0,
+                    hand: None,
+                    dollars: 0.0,
                 });
             }
         }
@@ -466,16 +506,17 @@ impl Engine {
                 a.expected > b.expected
             }
         });
-        let mut best = choices[0];
         // With no realistic chance left, take the points.
-        if best.value < 0.001 && best.is_play() {
-            for choice in choices.iter().filter(|c| c.is_play()) {
-                if choice.expected > best.expected {
-                    best = *choice;
+        if choices[0].value < 0.001 && choices[0].is_play() {
+            let mut best = 0;
+            for (i, choice) in choices.iter().enumerate().filter(|(_, c)| c.is_play()) {
+                if choice.expected > choices[best].expected {
+                    best = i;
                 }
             }
+            choices[..=best].rotate_right(1);
         }
-        Some(best.action)
+        choices
     }
 
     /// Cards a hand-changing consumable should be used on, and the card that Death copies. `None` if there is no
