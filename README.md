@@ -65,7 +65,9 @@ variable-length iterator.
 - [x] buying/selling/using jokers, tarots, planets and spectrals
 - [x] card enhancements, editions, and seals in effect
 - [x] boss blinds, vouchers
-- [x] 74/150 jokers implemented so far
+- [x] 74/150 jokers implemented so far in the original `core` crate
+- [x] all 150 jokers and complete runs of Balatro 1.0.1o, checked against the real game, in [`exact`](exact/README.md)
+- [x] a rule-based player and a tuner for it in [`engine`](engine/README.md)
 
 The following are missing and may or may not be added:
 
