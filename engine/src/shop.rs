@@ -564,6 +564,12 @@ impl Engine {
 
     /// Before the first hand: the best joker order, then consumables for the cards in hand.
     pub(crate) fn prepare_hand(&mut self, view: &View) -> Option<Decision> {
+        let order = self.arrange(view);
+        order.or_else(|| self.use_in_hand(view).map(Decision::Act))
+    }
+
+    /// A better order of the jokers, once per round and set of jokers.
+    pub fn arrange(&mut self, view: &View) -> Option<Decision> {
         let state = view.state();
         let ids: Vec<u32> = state.jokers.iter().map(|j| j.id).collect();
         let ordered = Some((state.round, ids));
@@ -578,13 +584,19 @@ impl Engine {
                 return Some(Decision::Arrange(order));
             }
         }
+        None
+    }
+
+    /// An own consumable for the cards in hand, asked once per hand and set of consumables.
+    pub fn use_in_hand(&mut self, view: &View) -> Option<Action> {
+        let state = view.state();
         if !state.consumables.is_empty() {
             let kinds = state.consumables.iter().map(|c| c.kind).collect();
             let (played, used) = (state.round_hands_played, state.round_discards_used);
             let now = Some((state.round, played, used, kinds));
             if self.memory.considered != now {
                 self.memory.considered = now;
-                return self.use_owned(view, true).map(Decision::Act);
+                return self.use_owned(view, true);
             }
         }
         None

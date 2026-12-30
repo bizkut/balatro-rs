@@ -74,6 +74,8 @@ pub struct Appraiser {
     engine: Engine,
     build: Option<Build>,
     cache: Option<Cache>,
+    /// The last measurements of the jokers, with the round and ids for which they hold.
+    last: (u32, Vec<u32>, Appraisal),
 }
 
 /// Dollars, if one of the jokers turns them into score.
@@ -117,7 +119,28 @@ impl Appraiser {
             engine: Engine::new(weights, samples, seed),
             build: None,
             cache: None,
+            last: (0, Vec::new(), Appraisal::default()),
         }
+    }
+
+    /// The same as [`Appraiser::appraise`] during a hand. While the jokers stay the same, their values are not measured
+    /// again after every play; those of consumables and the cards for them always are.
+    pub fn appraise_hand(&mut self, view: &View) -> Appraisal {
+        let state = view.state();
+        let ids = || state.jokers.iter().map(|joker| joker.id);
+        if self.last.0 != state.round || !ids().eq(self.last.1.iter().copied()) {
+            let new = self.appraise(view);
+            self.last = (state.round, ids().collect(), new);
+        }
+        let mut known = Appraisal {
+            consumables: Vec::with_capacity(state.consumables.len()),
+            ..self.last.2.clone()
+        };
+        for (i, card) in state.consumables.iter().enumerate() {
+            let own = self.consumable(view, card.kind, 0, view.is_usable(i));
+            known.consumables.push(own);
+        }
+        known
     }
 
     /// Draws the hands on which this round's builds are compared, unless the cards are still the same.
