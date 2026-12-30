@@ -237,3 +237,100 @@ fn add_new(value: &mut Value, run: &Run) {
         value["orbital"] = json!({"Small": hand(shown[0]), "Big": hand(shown[1])});
     }
 }
+
+/// Leaves out of a complete export of the game (`snapshot.full`) what a player cannot see and adds what is new, as the
+/// Lua side does. `run` is the same run, which knows which discarded cards were never seen.
+pub fn mask(full: &Value, run: &Run) -> Value {
+    let mut state = full.clone();
+    add_ages(&mut state, run);
+    let fields = state.as_object_mut().expect("a state");
+    fields.remove("seed");
+    fields.remove("voucher");
+    let deck = fields.remove("deck").expect("a deck");
+    let mut unseen = deck.as_array().expect("cards").clone();
+    let size = unseen.len();
+    let hidden = |card: &Value| card["face_down"] == true;
+    for place in fields["hand"].as_array_mut().expect("a hand") {
+        if hidden(place) {
+            let new = json!({"face_down": true, "forced": place["forced"]});
+            unseen.push(std::mem::replace(place, new));
+        }
+    }
+    let discard = fields
+        .insert(String::from("discard"), json!([]))
+        .expect("cards");
+    let mut seen = Vec::new();
+    for (card, ours) in discard
+        .as_array()
+        .expect("cards")
+        .iter()
+        .zip(&run.state.discard)
+    {
+        if ours.face_down {
+            unseen.push(card.clone());
+        } else {
+            seen.push(card.clone());
+        }
+    }
+    let by_age = |list: &mut Vec<Value>| {
+        list.sort_by(|a, b| {
+            a["sort"]
+                .as_f64()
+                .partial_cmp(&b["sort"].as_f64())
+                .expect("numbers")
+        });
+    };
+    by_age(&mut unseen);
+    let jokers = fields["jokers"].as_array_mut().expect("jokers");
+    if jokers.iter().any(hidden) {
+        by_age(jokers);
+    }
+    state["discard"] = seen.into();
+    state["unseen"] = unseen.into();
+    state["deck_size"] = size.into();
+    state["format"] = 1.into();
+    state["boss_rerolled"] = run.blinds.boss_rerolled.into();
+    state["ectoplasm_cost"] = run.ectoplasm_cost().into();
+    if let Some(pack) = &run.pack {
+        state["pack"]["set"] = format!("{:?}", pack.kind.info().set).into();
+    }
+    add_new(&mut state, run);
+    state
+}
+
+/// Older recordings have no `sort`.
+fn add_ages(state: &mut Value, run: &Run) {
+    let ours = &run.state;
+    let cards = |list: &[Card]| list.iter().map(|card| card.id).collect::<Vec<_>>();
+    let offers = |list: &[Offer]| {
+        let id = |offer: &Offer| match &offer.item {
+            Item::Joker(joker) => joker.id,
+            Item::Consumable(card) => card.id,
+            Item::Card(card) => card.id,
+        };
+        list.iter().map(id).collect::<Vec<_>>()
+    };
+    let lists = [
+        ("/deck", cards(&ours.deck)),
+        ("/hand", cards(&ours.hand)),
+        ("/discard", cards(&ours.discard)),
+        ("/jokers", ours.jokers.iter().map(|j| j.id).collect()),
+        (
+            "/consumables",
+            ours.consumables.iter().map(|c| c.id).collect(),
+        ),
+        ("/shop/cards", offers(&run.shop.items)),
+        (
+            "/pack/cards",
+            offers(run.pack.as_ref().map_or(&[], |pack| &pack.cards)),
+        ),
+    ];
+    for (path, ids) in lists {
+        let list = state.pointer_mut(path).and_then(Value::as_array_mut);
+        for (item, id) in list.into_iter().flatten().zip(ids) {
+            if item["sort"].is_null() {
+                item["sort"] = id.into();
+            }
+        }
+    }
+}

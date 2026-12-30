@@ -191,10 +191,24 @@ impl Writer<'_> {
         self.set(PINNED, flag(joker.pinned));
         self.set(DEBUFF, flag(joker.debuff));
         self.set(PERISH, f64::from(joker.perish_tally) / 5.0);
-        self.set(MULT, log(joker.mult) / 3.0);
-        self.set(X_MULT, joker.x_mult - 1.0);
-        self.set(CHIPS, log(joker.chips) / 5.0);
-        self.set(COUNTER, f64::from(joker.counter) / 10.0);
+        // The game derives the numbers of these from everything else in every frame, so they say nothing new, and here
+        // they are not always up to date.
+        let derived = matches!(
+            joker.kind,
+            JokerKind::Throwback
+                | JokerKind::JokerStencil
+                | JokerKind::Swashbuckler
+                | JokerKind::DriversLicense
+                | JokerKind::SteelJoker
+                | JokerKind::StoneJoker
+                | JokerKind::Cloud9
+        );
+        if !derived {
+            self.set(MULT, log(joker.mult) / 3.0);
+            self.set(X_MULT, joker.x_mult - 1.0);
+            self.set(CHIPS, log(joker.chips) / 5.0);
+            self.set(COUNTER, f64::from(joker.counter) / 10.0);
+        }
         self.set(EXTRA_VALUE, f64::from(joker.extra_value) / 10.0);
         let jokers = self.view.state().jokers.iter();
         let same = jokers.filter(|j| j.kind == joker.kind && j.id != joker.id);
@@ -610,7 +624,9 @@ impl Writer<'_> {
             }
             let kind = self.joker(joker);
             self.set(column::VICTIM, flag(victim == Some(i)));
-            let sell = (!joker.eternal).then_some(Action::SellJoker(i as u8));
+            // Amber Acorn hides which joker lies where, so one that cannot be sold could be anywhere.
+            let sure = !joker.face_down || state.jokers.iter().all(|j| !j.eternal);
+            let sell = (sure && !joker.eternal).then_some(Action::SellJoker(i as u8));
             self.finish(kind, Place::Joker, own, [sell, None]);
         }
         for (i, (card, own)) in state.consumables.iter().zip(&known.consumables).enumerate() {

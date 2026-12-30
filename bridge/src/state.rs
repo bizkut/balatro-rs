@@ -395,13 +395,14 @@ pub fn read_state(v: &serde_json::Value, locks: &Locks, seed: &str) -> Result<Ru
         let kind = tag
             .get("key")
             .named(TagKind::from_key, "the key of a tag")?;
-        let hand = tag
-            .get("hand")
-            .maybe_named(Hand::from_key, "a poker hand")?;
-        Ok(Tag {
-            kind,
-            hand: hand.filter(|_| kind == TagKind::Orbital),
-        })
+        // Other tags have a text that stands for no hand.
+        let hand = if kind == TagKind::Orbital {
+            tag.get("hand")
+                .maybe_named(Hand::from_key, "a poker hand")?
+        } else {
+            None
+        };
+        Ok(Tag { kind, hand })
     })?;
     let pack = if phase == Phase::Pack {
         let pack = v.get("pack");

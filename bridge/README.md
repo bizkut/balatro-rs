@@ -57,8 +57,8 @@ missing is an error which names it. Fields are the same in every phase unless so
 | `idol`, `ancient`, `castle`, `mail` | only when the joker that names them (`j_idol`, `j_ancient`, `j_castle`, `j_mail`) is owned or offered, otherwise leave out |
 | `hand` | as before from left to right, but a card that lies face down is only `{"face_down": true}`, with `"forced": true` if Cerulean Bell selected it |
 | `deck` | leave out |
-| `discard` | only cards that do not lie face down |
-| `unseen` | new: all cards of the deck, all cards in hand that lie face down and all cards in the discard pile that lie face down, together in one list sorted by `sort`, without `face_down` and `forced` |
+| `discard` | only cards without `card.ability.wheel_flipped`, which marks cards that were discarded without having been seen. `face_down` says nothing here: the whole pile lies face down |
+| `unseen` | new: all cards of the deck, all cards in hand that lie face down and all cards in the discard pile with `ability.wheel_flipped`, together in one list sorted by `sort`, without `face_down` and `forced` |
 | `deck_size` | new: number of cards in the deck |
 | `jokers` | when jokers lie face down (Amber Acorn): sorted by `sort` instead of by their places, which the player does not know. Otherwise from left to right |
 | jokers | new: `pinned`, when it is true |

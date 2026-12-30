@@ -8,7 +8,7 @@ use balatro::{NewRun, Player};
 use balatro_engine::{Decision, View};
 use balatro_exact::*;
 use balatro_learn::{Config, Net, Profile};
-use common::export;
+use common::{export, mask};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -225,4 +225,49 @@ fn survives_wrong_states_and_names_what_is_missing() {
         .decide(&state)
         .expect_err("incomplete");
     assert!(error.starts_with("hands.Flush.level is missing"), "{error}");
+}
+
+/// Recorded runs of the real game: the same decision for the state that the game wrote and for the run in `balatro-exact`.
+/// `BALATRO_ORACLE` is a directory with `trace*.jsonl` files or one such file.
+#[test]
+fn decides_the_same_for_the_real_game() {
+    let Some(path) = std::env::var_os("BALATRO_ORACLE").map(std::path::PathBuf::from) else {
+        println!("skipped: BALATRO_ORACLE is not set");
+        return;
+    };
+    let path = if path.is_dir() {
+        path.join("trace.jsonl")
+    } else {
+        path
+    };
+    let (mut states, mut hidden) = (0, 0);
+    for (n, mut recording) in (0u64..).zip(game::replay::read(&path)) {
+        assert_eq!(game::replay::replay(&mut recording).1, None);
+        let mut run = Run::new(&recording.seed, &recording.options);
+        let net = (n % 2 == 0).then(net);
+        let locks = Locks::default();
+        let mut bridge = new_player(net.clone(), &locks, n);
+        let config = Config::default();
+        let mut player =
+            balatro_learn::Player::new(net.map(Arc::new), &config, Profile::default(), n);
+        for line in &recording.lines {
+            if line["finished"].is_string() {
+                break;
+            }
+            let expected = player.decide(&View::new(&run)).expect("a decision");
+            let state = mask(&line["state"], &run);
+            let answer = bridge.decide(&state).expect("a good state");
+            let name = format!("{} state {states}", recording.seed);
+            assert_eq!(decision(&answer), expected.decision, "{name}");
+            if let Some(opinion) = expected.opinion {
+                let win = answer["win"].as_f64().expect("a chance");
+                assert!((win - f64::from(opinion.win)).abs() < 1e-3, "{name}");
+            }
+            hidden += usize::from(run.state.hand.iter().any(|card| card.face_down));
+            states += 1;
+            game::replay::perform(&mut run, &line["action"]).expect("a legal move");
+        }
+    }
+    println!("{states} states, {hidden} with hidden cards");
+    assert!(states > 0);
 }
