@@ -2,6 +2,10 @@
 //!
 //! Effects on the score are measured with the real scorer on sampled hands, the others have a value in dollars.
 
+mod appraise;
+
+pub use appraise::{Appraisal, Appraised, Appraiser};
+
 use crate::hands::MOST_CARDS;
 use crate::random::Random;
 use crate::shapes::{Play, Shaping, Table};
@@ -15,6 +19,7 @@ use balatro_exact::{
 const WIN_ANTE: i32 = 8;
 
 /// Sampled cards on which builds are compared. All builds see the same, so differences are not noise.
+#[derive(Clone, Debug)]
 struct Pools {
     cards: Vec<Card>,
     size: usize,
@@ -24,7 +29,7 @@ struct Pools {
 }
 
 /// How strong a build is.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Power {
     /// Average log of the best score.
     log: f64,
@@ -33,6 +38,7 @@ struct Power {
 }
 
 /// The build at the start of a decision.
+#[derive(Clone, Debug)]
 struct Build {
     pools: Pools,
     now: Power,
