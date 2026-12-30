@@ -20,6 +20,7 @@ pub(crate) struct Seat {
     appraiser: Appraiser,
     profile: Profile,
     hands: bool,
+    judged: bool,
     /// The plays and discards of the last look at a hand.
     choices: Vec<Choice>,
 }
@@ -32,11 +33,16 @@ impl Seat {
             build: config.measure.max(1),
             ..config.samples
         };
+        let mut engine = Engine::new(&weights, config.samples, seed);
+        if let Some(model) = &config.model {
+            engine = engine.with_model(model.clone());
+        }
         Seat {
-            engine: Engine::new(&weights, config.samples, seed),
+            engine,
             appraiser: Appraiser::new(&weights, measuring, !seed),
             profile,
             hands: config.hands,
+            judged: config.judged,
             choices: Vec::new(),
         }
     }
@@ -75,7 +81,12 @@ impl Seat {
             }
             _ => return self.engine.decide(view).map_or(Look::Nothing, Look::Do),
         };
-        let seen = Observation::new(view, &known, &self.choices, &self.profile);
+        let judged = if self.judged {
+            self.engine.judge_actions(view)
+        } else {
+            Vec::new()
+        };
+        let seen = Observation::new(view, &known, &self.choices, &judged, &self.profile);
         Look::Choose(Box::new(seen))
     }
 

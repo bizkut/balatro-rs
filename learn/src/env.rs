@@ -2,8 +2,9 @@ use crate::observe::{ACTIONS, Observation};
 use crate::random::Random;
 use crate::seat::{Look, Seat};
 use crate::{Net, Profile, Unlocks};
-use balatro_engine::{Decision, Samples, View};
+use balatro_engine::{Decision, Model, Samples, View};
 use balatro_exact::{Options, Phase, Run, Slot};
+use std::sync::Arc;
 
 /// Settings of the training environment.
 #[derive(Clone, Debug)]
@@ -13,6 +14,10 @@ pub struct Config {
     pub unlocks: Unlocks,
     /// Let the network choose among the engine's plays and discards, and use or sell things during a hand.
     pub hands: bool,
+    /// Win chances that the engine judges for what can be done between two rounds. With it the engine is a better teacher.
+    pub model: Option<Arc<Model>>,
+    /// Whether the network sees these chances, which takes time.
+    pub judged: bool,
     /// Sample counts of the engine.
     pub samples: Samples,
     /// Hands on which builds are measured for the observation.
@@ -34,6 +39,7 @@ impl Config {
     pub fn for_net(self, net: &Net) -> Self {
         Config {
             hands: net.hands,
+            judged: net.judged,
             measure: net.measure,
             ..self
         }
@@ -46,6 +52,8 @@ impl Default for Config {
             options: Options::default(),
             unlocks: Unlocks::Random,
             hands: false,
+            model: None,
+            judged: false,
             samples: Samples::default(),
             measure: 16,
             blind_reward: 0.02,

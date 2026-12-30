@@ -9,8 +9,8 @@ use crate::random::Random;
 use crate::shapes::{Play, Shaping, Table};
 use crate::weights::{Growth, Weights, growth};
 use balatro_exact::{
-    Blind, BlindKind, Card, ConsumableKind, Debuff, Edition, Enhancement, Hand, High, Joker, JokerKind,
-    PackKind, PackSet, Rules, RunState, Seal, Slot, Tag, TagKind, VoucherKind,
+    Blind, BlindKind, Card, ConsumableKind, Debuff, Edition, Enhancement, Hand, High, Joker,
+    JokerKind, PackKind, PackSet, Rules, RunState, Seal, Slot, Tag, TagKind, VoucherKind,
 };
 
 /// Hands on which every case is judged. They are drawn in the same way in every run, so that luck does not make
@@ -142,8 +142,7 @@ fn dollar_tents(features: &mut Features, dollars: f64) {
 /// Bosses that change how much a hand scores.
 fn weakens(kind: BlindKind) -> bool {
     use BlindKind::*;
-    kind.info().debuff != Debuff::None
-        || matches!(kind, TheFlint | TheArm | TheWater | TheManacle)
+    kind.info().debuff != Debuff::None || matches!(kind, TheFlint | TheArm | TheWater | TheManacle)
 }
 
 fn size_of(state: &RunState) -> usize {
@@ -240,7 +239,8 @@ impl Sight {
             &self.cards
         };
         let held = size_of(state).saturating_sub(5);
-        let same = size == (self.size + EXTRA).min(self.stride) && Shaping::new(state) == self.shaping;
+        let same =
+            size == (self.size + EXTRA).min(self.stride) && Shaping::new(state) == self.shaping;
         let mut state = state.clone();
         if against_boss {
             state.blind = Blind {
@@ -620,7 +620,12 @@ impl Case {
             }
         }
         self.tags.push(tag);
-        if self.state.jokers.iter().any(|j| j.kind == JokerKind::Throwback) {
+        if self
+            .state
+            .jokers
+            .iter()
+            .any(|j| j.kind == JokerKind::Throwback)
+        {
             self.changed();
         }
     }

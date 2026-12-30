@@ -3,14 +3,24 @@
 use crate::shop::{has_targets, takes_hand};
 use crate::value::{Case, Model, Pending, Sample, Sight};
 use crate::{Engine, View};
-use balatro_exact::{Action, ConsumableKind, Item, JokerKind};
+use balatro_exact::{Action, ConsumableKind, Item, JokerKind, Phase};
 use std::sync::Arc;
 
-/// The best action so far, and the joker for which another one is sold.
-struct Best {
-    action: Action,
-    wanted: Option<u32>,
-    value: f32,
+/// An action between two rounds with the model's opinion about the run after it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Judged {
+    pub action: Action,
+    /// Id of the joker for which another one is sold.
+    pub wanted: Option<u32>,
+    /// Logarithm of the odds to win.
+    pub value: f32,
+}
+
+impl Judged {
+    /// Chance to win.
+    pub fn chance(&self) -> f32 {
+        1.0 / (1.0 + (-self.value).exp())
+    }
 }
 
 /// One decision: the model, and what is the same for all cases.
@@ -119,39 +129,77 @@ impl Engine {
         })
     }
 
-    pub(crate) fn judge_blind(&mut self, view: &View) -> Option<Action> {
-        let judge = self.judge(view)?;
-        let play = judge.value(Case::new(view));
-        let skip = view
-            .skip_tags()
-            .get(view.next_blind() as usize)
-            .and_then(|_| after(view, Action::SkipBlind));
-        let skip = skip.map_or(f32::NEG_INFINITY, |case| judge.value(case));
-        Some(if skip > play {
-            Action::SkipBlind
-        } else {
-            Action::SelectBlind
-        })
+    /// What the model thinks of the possible actions between two rounds, first of going on without buying anything.
+    /// Using and selling owned things for their own sake is not judged. Empty without a model and during a hand.
+    pub fn judge_actions(&mut self, view: &View) -> Vec<Judged> {
+        if self.model.is_none() {
+            return Vec::new();
+        }
+        // Whoever asks for the opinion often asks for the decision as well.
+        if let Some((known, judged)) = &self.judged
+            && known == view
+        {
+            return judged.clone();
+        }
+        let judged = match view.phase() {
+            Phase::Blind => self.judge_blind(view),
+            Phase::Shop => self.judge_shop(view),
+            Phase::Pack => self.judge_pack(view),
+            _ => return Vec::new(),
+        }
+        .unwrap_or_default();
+        self.judged = Some((view.clone(), judged.clone()));
+        judged
     }
 
-    pub(crate) fn judge_shop(&mut self, view: &View) -> Option<Action> {
+    /// The best judged action; `margin` is what buying something must be better than going on.
+    pub(crate) fn choose_judged(&mut self, view: &View, margin: f64) -> Option<Action> {
+        let judged = self.judge_actions(view);
+        let (mut best, others) = judged.split_first()?;
+        let mut most = best.value + margin as f32;
+        for other in others {
+            if other.value > most {
+                (best, most) = (other, other.value);
+            }
+        }
+        self.memory.pending = best.wanted;
+        Some(best.action)
+    }
+
+    fn judge_blind(&self, view: &View) -> Option<Vec<Judged>> {
+        let judge = self.judge(view)?;
+        let mut judged = vec![Judged {
+            action: Action::SelectBlind,
+            wanted: None,
+            value: judge.value(Case::new(view)),
+        }];
+        if view.skip_tags().get(view.next_blind() as usize).is_some()
+            && let Some(case) = after(view, Action::SkipBlind)
+        {
+            judged.push(Judged {
+                action: Action::SkipBlind,
+                wanted: None,
+                value: judge.value(case),
+            });
+        }
+        Some(judged)
+    }
+
+    fn judge_shop(&self, view: &View) -> Option<Vec<Judged>> {
         let judge = self.judge(view)?;
         let state = view.state();
         let base = Case::new(view);
-        let mut best = Best {
+        let mut judged = vec![Judged {
             action: Action::LeaveShop,
             wanted: None,
-            value: judge.value(base.clone()) + self.weights.margin as f32,
-        };
+            value: judge.value(base.clone()),
+        }];
         let mut offer = |action, wanted, case| {
-            let value = judge.value(case);
-            if value > best.value {
-                best = Best {
-                    action,
-                    wanted,
-                    value,
-                };
-            }
+            judged.push(Judged {
+                action,
+                wanted,
+                value: judge.value(case),
+            });
         };
         for (i, item) in view.shop_items().iter().enumerate() {
             let at = i as u8;
@@ -206,11 +254,10 @@ impl Engine {
         {
             offer(Action::Reroll, None, case);
         }
-        self.memory.pending = best.wanted;
-        Some(best.action)
+        Some(judged)
     }
 
-    pub(crate) fn judge_pack(&mut self, view: &View) -> Option<Action> {
+    fn judge_pack(&self, view: &View) -> Option<Vec<Judged>> {
         let judge = self.judge(view)?;
         let base = Case::new(view);
         let mut skipped = base.clone();
@@ -219,20 +266,17 @@ impl Engine {
                 joker.mult += 3.0;
             }
         }
-        let mut best = Best {
+        let mut judged = vec![Judged {
             action: Action::SkipPack,
             wanted: None,
             value: judge.value(skipped),
-        };
+        }];
         let mut offer = |action, wanted, case| {
-            let value = judge.value(case);
-            if value > best.value {
-                best = Best {
-                    action,
-                    wanted,
-                    value,
-                };
-            }
+            judged.push(Judged {
+                action,
+                wanted,
+                value: judge.value(case),
+            });
         };
         for (i, card) in view.pack().iter().enumerate() {
             let index = i as u8;
@@ -273,7 +317,6 @@ impl Engine {
                 }
             }
         }
-        self.memory.pending = best.wanted;
-        Some(best.action)
+        Some(judged)
     }
 }

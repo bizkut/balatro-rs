@@ -104,6 +104,8 @@ pub struct Output {
 pub struct Net {
     /// Whether it was trained to choose plays and discards as well.
     pub hands: bool,
+    /// Whether it needs the win chances of the engine's model.
+    pub judged: bool,
     /// Hands on which builds were measured in training.
     pub measure: usize,
     width: usize,
@@ -180,6 +182,7 @@ impl Net {
         let (width, layers, heads) = (width?, layers?, heads?);
         let (forward, hidden) = (forward?, hidden?);
         let (hands, measure) = (file.number()?, file.number()?);
+        let judged = file.number()? != 0;
         let small = |n: usize| (1..=4096).contains(&n);
         if ![width, layers, heads, forward, hidden, measure]
             .into_iter()
@@ -190,6 +193,7 @@ impl Net {
         }
         let net = Net {
             hands: hands != 0,
+            judged,
             measure,
             width,
             heads,

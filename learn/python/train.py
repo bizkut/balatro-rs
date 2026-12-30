@@ -49,6 +49,8 @@ add("--unlocks", default="random", choices=["all", "fresh", "random"])
 add("--measure", type=int, default=12, help="hands on which builds are measured")
 add("--samples", type=int, nargs=6, default=[7, 8, 3, 5, 8, 12], help="draw outlook order plays plays_filled luck")
 add("--hands", action="store_true", help="also choose among the engine's plays and discards")
+add("--model", type=Path, help="file with which the engine judges win chances between two rounds")
+add("--judged", action="store_true", help="show these win chances to the network, which takes time")
 add("--imitate", type=float, default=1.5e6, help="decisions to learn from the engine first")
 add("--width", type=int, default=128)
 add("--layers", type=int, default=3)
@@ -188,7 +190,7 @@ class Learner:
         """Writes the averaged weights for `src/net.rs`."""
         net = Net(self.args.width, self.args.layers)
         net.update(self.average)
-        net.save(path, self.args.hands, self.args.measure)
+        net.save(path, self.args.hands, self.args.measure, self.args.judged)
 
     def save(self, folder):
         for name, tree in dict(
@@ -312,6 +314,8 @@ class Training:
                 unlocks=args.unlocks,
                 measure=args.measure,
                 hands=args.hands,
+                judged=args.judged,
+                model=args.model if args.judged or self.imitating else None,
                 samples=args.samples,
                 blind_reward=args.blind_reward,
                 win_reward=args.win_reward,

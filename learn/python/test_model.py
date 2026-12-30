@@ -34,7 +34,7 @@ def test_rust_is_the_same():
     logits, values, wins = net(*(mx.array(seen[k]) for k in keys))
     logits, values, wins = np.array(logits), np.array(values), np.array(mx.sigmoid(wins))
     with tempfile.NamedTemporaryFile() as file:
-        net.save(file.name, hands=True, measure=3)
+        net.save(file.name, hands=True, measure=3, judged=False)
         rust_logits, rust_values, rust_wins = environments.infer(file.name, seen)
     legal = seen["masks"] > 0
     assert legal.sum() > 200 and logits[legal].std() > 0.05
@@ -70,7 +70,7 @@ def write_fixture():
     seen["counts"][:] = 9
     keys = ("tokens", "kinds", "counts", "globals")
     logits, value, win = net(*(mx.array(seen[k]) for k in keys))
-    net.save(folder / "net.bin", hands=True, measure=12)
+    net.save(folder / "net.bin", hands=True, measure=12, judged=False)
     numbers = [*np.array(logits)[0], value.item(), mx.sigmoid(win).item()]
     (folder / "output.txt").write_text("".join(f"{x:.7g}\n" for x in numbers))
 

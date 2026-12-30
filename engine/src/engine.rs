@@ -1,5 +1,5 @@
 use crate::random::Random;
-use crate::{Model, Sample, View, Weights};
+use crate::{Judged, Model, Sample, View, Weights};
 use balatro_exact::{Action, ConsumableKind, Dice, Phase, Run, Slot};
 use std::sync::Arc;
 
@@ -117,6 +117,8 @@ pub struct Engine {
     pub(crate) samples: Samples,
     pub(crate) random: Random,
     pub(crate) model: Option<Arc<Model>>,
+    /// The last decision that the model judged.
+    pub(crate) judged: Option<(View, Vec<Judged>)>,
     /// Judged states, when somebody wants them.
     pub(crate) record: Option<Vec<Sample>>,
     /// Chance to skip a blind just to see what happens.
@@ -132,6 +134,7 @@ impl Engine {
             samples,
             random: Random::new(seed),
             model: None,
+            judged: None,
             record: None,
             curious: 0.0,
             memory: Memory::default(),
@@ -160,7 +163,7 @@ impl Engine {
                 return Action::SkipBlind;
             }
         }
-        self.judge_blind(view).unwrap_or(Action::SelectBlind)
+        self.choose_judged(view, 0.0).unwrap_or(Action::SelectBlind)
     }
 
     fn choose(&mut self, view: &View) -> Option<Decision> {

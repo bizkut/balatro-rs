@@ -2,15 +2,15 @@
 //! measurements, which come from the same view.
 
 use crate::Profile;
-use balatro_engine::{Appraisal, Appraised, Choice, View};
+use balatro_engine::{Appraisal, Appraised, Choice, Judged, View};
 use balatro_exact::*;
 
 /// Things that can be bought, used or sold at once.
 pub const TOKENS: usize = 24;
 /// Numbers about each of them.
-pub const TOKEN_FEATURES: usize = 64;
+pub const TOKEN_FEATURES: usize = 66;
 /// Numbers about everything else.
-pub const GLOBAL_FEATURES: usize = 385;
+pub const GLOBAL_FEATURES: usize = 389;
 /// Two actions per token, then those that belong to none.
 pub const ACTIONS: usize = 2 * TOKENS + 6;
 
@@ -90,6 +90,7 @@ mod column {
     pub const CARDS: usize = 61;
     pub const FACES: usize = 62;
     pub const RANK: usize = 63;
+    pub const JUDGED: usize = 64; // and 65
 }
 
 /// One decision as numbers.
@@ -286,8 +287,14 @@ impl Observation {
     }
 
     /// Describes a decision. `choices` are the plays and discards to choose from, first the engine's own; empty outside of
-    /// a hand.
-    pub fn new(view: &View, known: &Appraisal, choices: &[Choice], profile: &Profile) -> Self {
+    /// a hand. `judged` are win chances of actions between two rounds, first of going on, or empty.
+    pub fn new(
+        view: &View,
+        known: &Appraisal,
+        choices: &[Choice],
+        judged: &[Judged],
+        profile: &Profile,
+    ) -> Self {
         let mut observation = Observation::empty();
         let state = view.state();
         let (suits, ranks) = suits_and_ranks(view.all_cards());
@@ -304,7 +311,8 @@ impl Observation {
         writer.things(known);
         observation.mark_best();
         observation.general(view);
-        observation.describe(view, known, profile, &suits, &ranks);
+        let general = observation.judge(judged);
+        observation.describe(view, known, profile, &suits, &ranks, general);
         observation
     }
 
@@ -322,6 +330,36 @@ impl Observation {
         if let Some(best) = best {
             self.tokens[best * TOKEN_FEATURES + column::TOP] = 1.0;
         }
+    }
+
+    /// Writes how much better than going on every action is judged. Returns the numbers for the actions without a token:
+    /// whether anything was judged, going on, skipping the blind and a reroll.
+    fn judge(&mut self, judged: &[Judged]) -> [f64; 4] {
+        let Some(first) = judged.first() else {
+            return [0.0; 4];
+        };
+        let better = |other: &Judged| f64::from(other.value - first.value);
+        // The best joker to buy decides what selling another one for it is worth.
+        let find = |action: &Action| {
+            let same = judged[1..].iter().filter(|other| other.action == *action);
+            same.map(better).max_by(f64::total_cmp)
+        };
+        for at in 0..self.count {
+            for k in 0..2 {
+                let found = self.actions[2 * at + k].as_ref().and_then(find);
+                if let Some(value) = found {
+                    let number = &mut self.tokens[at * TOKEN_FEATURES + column::JUDGED + k];
+                    *number = value.clamp(-8.0, 8.0) as f32;
+                }
+            }
+        }
+        let general = |action| find(&action).unwrap_or(0.0);
+        [
+            1.0,
+            f64::from(first.value) / 2.0,
+            general(Action::SkipBlind),
+            general(Action::Reroll),
+        ]
     }
 
     /// The actions that belong to no token.
@@ -352,6 +390,7 @@ impl Observation {
         profile: &Profile,
         suits: &[f64; 4],
         ranks: &[f64; 13],
+        judged: [f64; 4],
     ) {
         let state = view.state();
         let mut at = 0;
@@ -493,6 +532,7 @@ impl Observation {
             let used = blind.hands >> hand as u8 & 1 != 0;
             push(now(flag(used || blind.only_hand == Some(hand))));
         }
+        judged.into_iter().for_each(&mut push);
         assert_eq!(at, GLOBAL_FEATURES, "every number has its place");
     }
 }

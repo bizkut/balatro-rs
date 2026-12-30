@@ -5,8 +5,8 @@ use crate::shapes::{Table, by_worth, worth};
 use crate::sort::lua_sort;
 use crate::{Engine, View, Weights};
 use balatro_exact::{
-    Action, BlindKind, Card, Cards, ConsumableKind, Dice, Edition, Enhancement, Hand, High, JokerKind,
-    Low, Rules, RunState, Score, Seal, Suit,
+    Action, BlindKind, Card, Cards, ConsumableKind, Dice, Edition, Enhancement, Hand, High,
+    JokerKind, Low, Rules, RunState, Score, Seal, Suit,
 };
 
 /// Cards that `quick_best` can look at.

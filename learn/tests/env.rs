@@ -1,8 +1,9 @@
 //! The environment against the rules of the game: possible actions, hidden information, repeatability and rewards.
 
-use balatro_engine::{Appraiser, Engine, Samples, View, Weights};
+use balatro_engine::{Appraiser, Engine, Model, Samples, View, Weights};
 use balatro_exact::*;
 use balatro_learn::{Config, *};
+use std::sync::Arc;
 
 fn quick() -> Samples {
     Samples {
@@ -141,6 +142,7 @@ fn disguised(run: &Run, seed: u64) -> Run {
 fn sees_nothing_hidden() {
     let mut pick = Pick(2);
     let mut hidden = 0;
+    let model = Arc::new(Model::new(4, 1).shaken(0.3, 2));
     for seed in 0..40 {
         let mut env = Env::new(
             &Config {
@@ -151,6 +153,7 @@ fn sees_nothing_hidden() {
         );
         let new = |seed| {
             let engine = Engine::new(&Weights::default(), quick(), seed);
+            let engine = engine.with_model(model.clone());
             (engine, Appraiser::new(&Weights::default(), quick(), seed))
         };
         let (mut one, mut two) = (new(seed), new(seed));
@@ -163,9 +166,12 @@ fn sees_nothing_hidden() {
                 if run.phase == Phase::Hand {
                     let choices = engine.consider_hand(&view, true);
                     let known = appraiser.appraise_hand(&view);
-                    return Observation::new(&view, &known, &choices, env.profile());
+                    return Observation::new(&view, &known, &choices, &[], env.profile());
                 }
-                Observation::new(&view, &appraiser.appraise(&view), &[], env.profile())
+                let judged = engine.judge_actions(&view);
+                assert!(!judged.is_empty());
+                let known = appraiser.appraise(&view);
+                Observation::new(&view, &known, &[], &judged, env.profile())
             };
             let (a, b) = (observe(run, &mut one), observe(&other, &mut two));
             assert!(a == b, "seed {seed}, step {step}, {:?}", run.phase);

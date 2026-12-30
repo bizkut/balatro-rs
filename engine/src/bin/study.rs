@@ -165,7 +165,16 @@ fn main() {
                 if n >= runs {
                     return done;
                 }
-                done.push((n, study(first + n, prefix, &weights, Samples::default(), model.as_ref())));
+                done.push((
+                    n,
+                    study(
+                        first + n,
+                        prefix,
+                        &weights,
+                        Samples::default(),
+                        model.as_ref(),
+                    ),
+                ));
             }
         };
         let threads: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();

@@ -75,8 +75,8 @@ class Net(nn.Module):
         value = self.value(x[:, 0])
         return logits, value[:, 0], value[:, 1]
 
-    def save(self, path, hands, measure):
-        """Writes the file that `src/net.rs` reads. `hands` and `measure` are settings of the training."""
+    def save(self, path, hands, measure, judged):
+        """Writes the file that `src/net.rs` reads. `hands`, `measure` and `judged` are settings of the training."""
 
         def pair(p):
             return [p.first.weight, p.first.bias, p.second.weight, p.second.bias]
@@ -88,8 +88,8 @@ class Net(nn.Module):
             parts += [b.before_forward.weight, b.before_forward.bias, *pair(b.forward)]
         parts += [self.last.weight, self.last.bias]
         parts += [*pair(self.of_token), *pair(self.of_none), *pair(self.value)]
-        sizes = (TOKENS, TOKEN_FEATURES, GLOBAL_FEATURES, KINDS, ACTIONS, *self.sizes, int(hands), measure)
+        sizes = (TOKENS, TOKEN_FEATURES, GLOBAL_FEATURES, KINDS, ACTIONS, *self.sizes, int(hands), measure, int(judged))
         with open(path, "wb") as file:
-            file.write(b"BALLRN02" + struct.pack("<12I", *sizes))
+            file.write(b"BALLRN02" + struct.pack("<13I", *sizes))
             for part in parts:
                 file.write(np.array(part, np.float32).astype("<f4").tobytes())
