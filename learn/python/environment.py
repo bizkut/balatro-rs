@@ -70,6 +70,7 @@ def _load():
     lib.learn_new.argtypes = [c.c_void_p, c.c_uint32, c.c_uint32, c.c_uint64, c.c_void_p]
     lib.learn_free.argtypes = [c.c_void_p]
     lib.learn_teach.argtypes = [c.c_void_p, c.c_uint32, c.c_void_p]
+    lib.learn_threads.argtypes = [c.c_void_p, c.c_uint32]
     lib.learn_step.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
     lib.learn_evaluate.argtypes = [
         c.c_char_p,
@@ -117,6 +118,9 @@ class Environments:
 
     def teach(self, on):
         LIB.learn_teach(self.pointer, int(on), c.byref(self.arrays))
+
+    def set_threads(self, count):
+        LIB.learn_threads(self.pointer, count)
 
     def step(self, actions):
         actions = np.ascontiguousarray(actions, np.int32)

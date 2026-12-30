@@ -28,25 +28,40 @@ the next one that is beaten. Nothing is paid for money, jokers or anything else.
 Needs macOS on Apple silicon, Rust and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-learn/train.sh start DIR --threads 4             # in the background, until it is stopped
+learn/train.sh start DIR                         # in the background, until it is stopped
 learn/train.sh start DIR --minutes 480           # or for a time
+learn/train.sh day DIR                           # 2 threads, the graphics chip rests half of the time
+learn/train.sh night DIR                         # 6 threads, no rest
 learn/train.sh log DIR
-learn/train.sh stop DIR                          # saves a checkpoint first; so does Ctrl-C or SIGTERM
+learn/train.sh stop DIR                          # saves a checkpoint first; so does SIGTERM
 learn/train.sh start DIR                         # goes on
 learn/train.sh evaluate DIR --runs 2000          # held-out seeds, next to the engine
 ```
 
-`DIR` belongs outside of the repository. `log.jsonl` in it has one line per update: win rate and average ante of the
-latest 2,000 training runs (which explore), losses, entropy, KL, explained variance and decisions per second. Every ten
-minutes complete runs are played without exploring (`evaluated_wins`), on seeds that are only good for watching: choose
-between networks with them, but report `evaluate`.
+The Mac does not fall asleep by itself while a training runs. After a crash it goes on from the last checkpoint, which is
+at most five minutes old; after five crashes in a row it gives up.
+
+`DIR` belongs outside of the repository:
+
+| file | |
+| --- | --- |
+| `program/` | the program that belongs to this training, with the commit it was built from and `libbalatro.dylib` for the real game. Later changes of the repository do not touch it |
+| `last/` | the last checkpoint. `net.bin` has the averaged weights for `Net::load` |
+| `best/` | the one that won most of the runs in `evaluated_wins` |
+| `history/` | every network that was evaluated |
+| `log.jsonl` | a line per update: win rate and average ante of the latest 2,000 training runs (which explore), losses, entropy, KL, explained variance, decisions per second, memory in GB |
+| `settings.json`, `kept.json` | settings that cannot be changed later, and those that can |
+| `output.txt` | messages and errors |
+
+Every ten minutes complete runs are played without exploring (`evaluated_wins`), always the same seeds, to watch the
+training and to choose the best network. Report `evaluate`, whose seeds are used for nothing else.
 
 `--init DIR/last` begins a new training with the weights of another one, for example with `--imitate 0` and other
 settings of PPO. `python/train.py --help` lists everything.
 
 The teacher and all values of items come from the `balatro-engine` that is linked, so a better engine gives a better
-start. `last/net.bin` holds the averaged weights for `Net::load`. A network fits only the observation it was trained with:
-when `observe.rs` or the engine's measurements change, train again.
+start. A network fits only the observation it was trained with: when `observe.rs` or the engine's measurements change,
+train again.
 
 ## First measurements
 

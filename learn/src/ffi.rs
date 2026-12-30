@@ -132,6 +132,13 @@ pub unsafe extern "C" fn learn_teach(vector: *mut Vector, teach: u32, arrays: *c
     vector.write(unsafe { (*arrays).rows(vector.len()) });
 }
 
+/// # Safety
+/// `vector` comes from `learn_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn learn_threads(vector: *mut Vector, threads: u32) {
+    unsafe { &mut *vector }.set_threads(threads as usize);
+}
+
 /// Performs one action per environment, -1 for that of the engine.
 ///
 /// # Safety
