@@ -1,5 +1,5 @@
 //! A learned strategy for Balatro. A small network decides about blinds, shops, packs and consumables from what a
-//! player can see; `balatro-engine` plays the hands. See `README.md`.
+//! player can see, and also chooses among the plays of `balatro-engine` if it is trained for it. See `README.md`.
 
 mod env;
 mod evaluate;
@@ -10,6 +10,7 @@ mod player;
 mod profile;
 mod random;
 mod search;
+mod seat;
 mod vector;
 
 pub use env::{Config, Env, Finished, Outcome};

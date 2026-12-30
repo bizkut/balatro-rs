@@ -16,6 +16,7 @@ strategy [options]
   --deck NAME           red, blue, ... (red)
   --stake N             1 White to 8 Gold (1)
   --unlocks NAME        all, fresh or random (all)
+  --hands               the network was trained to choose plays and discards as well
   --measure N           hands on which builds are measured, as in training (16)
   --samples KEY=N       a sample count of the engine, see balatro-engine
   --search N            try the engine's plays and discards on N orders of the deck, which takes long (0)
@@ -63,6 +64,10 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
             }
             "--alone" => {
                 args.alone = true;
+                continue;
+            }
+            "--hands" => {
+                args.config.hands = true;
                 continue;
             }
             _ => {}

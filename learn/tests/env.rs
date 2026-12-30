@@ -1,6 +1,6 @@
 //! The environment against the rules of the game: possible actions, hidden information, repeatability and rewards.
 
-use balatro_engine::{Appraiser, Samples, View, Weights};
+use balatro_engine::{Appraiser, Engine, Samples, View, Weights};
 use balatro_exact::*;
 use balatro_learn::{Config, *};
 
@@ -16,8 +16,10 @@ fn quick() -> Samples {
     }
 }
 
-fn config() -> Config {
+/// `hands`: whether plays and discards are asked for as well.
+fn config(hands: bool) -> Config {
     Config {
+        hands,
         samples: quick(),
         measure: 3,
         ..Config::default()
@@ -55,7 +57,7 @@ fn offers_exactly_the_legal_actions() {
         let mut env = Env::new(
             &Config {
                 teach: true,
-                ..config()
+                ..config(seed % 2 == 0)
             },
             seed,
         );
@@ -71,11 +73,14 @@ fn offers_exactly_the_legal_actions() {
             }
             run.legal_actions(&mut all);
             if env.observation().count < TOKENS {
-                // Cards on which something is used come from the engine, or it advises against using it.
+                // The engine selects cards, unless it advises against using something.
                 let plain = |a: &&Action| {
                     !matches!(
                         a,
-                        Action::Use { targets: 1.., .. } | Action::UsePack { targets: 1.., .. }
+                        Action::Play(_)
+                            | Action::Discard(_)
+                            | Action::Use { targets: 1.., .. }
+                            | Action::UsePack { targets: 1.., .. }
                     )
                 };
                 for action in all.iter().filter(plain) {
@@ -87,7 +92,7 @@ fn offers_exactly_the_legal_actions() {
     }
     // Everything except boss rerolls, which need a voucher.
     assert!(
-        seen.len() >= 13,
+        seen.len() >= 15,
         "only {} kinds of actions were seen",
         seen.len()
     );
@@ -135,29 +140,40 @@ fn disguised(run: &Run, seed: u64) -> Run {
 #[test]
 fn sees_nothing_hidden() {
     let mut pick = Pick(2);
-    for seed in 0..8 {
+    let mut hidden = 0;
+    for seed in 0..40 {
         let mut env = Env::new(
             &Config {
                 teach: true,
-                ..config()
+                ..config(seed % 2 == 0)
             },
             seed,
         );
-        let new = |seed| Appraiser::new(&Weights::default(), quick(), seed);
+        let new = |seed| {
+            let engine = Engine::new(&Weights::default(), quick(), seed);
+            (engine, Appraiser::new(&Weights::default(), quick(), seed))
+        };
         let (mut one, mut two) = (new(seed), new(seed));
         for step in 0..200 {
             let run = env.run();
             let other = disguised(run, step);
             assert_ne!(*run, other);
-            let observe = |run: &Run, appraiser: &mut Appraiser| {
+            let observe = |run: &Run, (engine, appraiser): &mut (Engine, Appraiser)| {
                 let view = View::new(run);
-                Observation::new(&view, &appraiser.appraise(&view), env.profile())
+                if run.phase == Phase::Hand {
+                    let choices = engine.consider_hand(&view, true);
+                    let known = appraiser.appraise_hand(&view);
+                    return Observation::new(&view, &known, &choices, env.profile());
+                }
+                Observation::new(&view, &appraiser.appraise(&view), &[], env.profile())
             };
             let (a, b) = (observe(run, &mut one), observe(&other, &mut two));
             assert!(a == b, "seed {seed}, step {step}, {:?}", run.phase);
+            hidden += usize::from(run.state.hand.iter().any(|card| card.face_down));
             env.step(choose(&env, &mut pick));
         }
     }
+    assert!(hidden > 10, "{hidden} hands had cards that lie face down");
 }
 
 struct Arrays {
@@ -206,7 +222,7 @@ impl Arrays {
 fn repeats_itself_with_any_number_of_threads() {
     const N: usize = 6;
     let run = |threads| {
-        let mut vector = Vector::new(&config(), N, threads, 5);
+        let mut vector = Vector::new(&config(true), N, threads, 5);
         let mut arrays = Arrays::new(N);
         vector.write(arrays.rows());
         let (mut pick, mut sums) = (Pick(3), Vec::new());
@@ -245,18 +261,22 @@ fn repeats_itself_with_any_number_of_threads() {
 /// The rewards of whole runs with the engine's strategy, which never skips blinds.
 #[test]
 fn rewards_are_the_blinds_that_were_beaten() {
-    let config = Config {
-        teach: true,
-        ..config()
-    };
     let mut losses = 0;
     for seed in 0..6 {
+        let config = Config {
+            teach: true,
+            ..config(seed % 2 == 0)
+        };
         let mut env = Env::new(&config, seed);
-        let (mut total, mut furthest, mut runs) = (0.0, 0, 0);
+        let (mut total, mut blind, mut beaten, mut runs) = (0.0, 0, 0, 0);
         while runs < 3 {
             let run = env.run();
             if run.phase == Phase::Blind {
-                furthest = furthest.max((run.state.ante - 1) * 3 + run.blinds.next as i32);
+                let next = (run.state.ante - 1) * 3 + run.blinds.next as i32 + 1;
+                if next != blind {
+                    beaten = beaten.max(blind); // or it would not be over
+                    blind = next;
+                }
             }
             let outcome = env.step(env.advice().expect("the engine was asked"));
             total += outcome.reward;
@@ -264,15 +284,14 @@ fn rewards_are_the_blinds_that_were_beaten() {
                 let expected = if end.won {
                     24.0 * config.blind_reward + config.win_reward
                 } else {
-                    // The last blind was lost.
                     losses += 1;
-                    furthest as f32 * config.blind_reward
+                    beaten as f32 * config.blind_reward
                 };
                 assert!(
                     (total - expected).abs() < 1e-4,
                     "{total}, not {expected}: {end:?}"
                 );
-                (total, furthest, runs) = (0.0, 0, runs + 1);
+                (total, blind, beaten, runs) = (0.0, 0, 0, runs + 1);
             }
         }
     }

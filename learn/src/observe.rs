@@ -2,15 +2,15 @@
 //! measurements, which come from the same view.
 
 use crate::Profile;
-use balatro_engine::{Appraisal, Appraised, View};
+use balatro_engine::{Appraisal, Appraised, Choice, View};
 use balatro_exact::*;
 
 /// Things that can be bought, used or sold at once.
 pub const TOKENS: usize = 24;
 /// Numbers about each of them.
-pub const TOKEN_FEATURES: usize = 60;
+pub const TOKEN_FEATURES: usize = 64;
 /// Numbers about everything else.
-pub const GLOBAL_FEATURES: usize = 361;
+pub const GLOBAL_FEATURES: usize = 385;
 /// Two actions per token, then those that belong to none.
 pub const ACTIONS: usize = 2 * TOKENS + 6;
 
@@ -27,8 +27,13 @@ const CONSUMABLE: usize = JOKER + JokerKind::ALL.len();
 const VOUCHER: usize = CONSUMABLE + ConsumableKind::ALL.len();
 const PACK: usize = VOUCHER + VoucherKind::ALL.len();
 const CARD: usize = PACK + 15;
+const HAND: usize = CARD + 13;
+const DISCARD: usize = HAND + Hand::ALL.len();
 /// How many different things there are.
-pub const KINDS: usize = CARD + 13;
+pub const KINDS: usize = DISCARD + 2;
+
+/// Plays and discards among the tokens.
+const CHOICES: usize = 8;
 
 /// Where a thing lies.
 #[derive(Clone, Copy)]
@@ -39,9 +44,11 @@ enum Place {
     Voucher,
     Pack,
     PackCard,
+    /// A play or discard.
+    Choice = 60,
 }
 
-/// Columns of the numbers about a thing, after six for its place.
+/// Columns of the numbers about a thing, after six for its place; 60 is the place of plays and discards.
 mod column {
     pub const COST: usize = 6;
     pub const SELL: usize = 7;
@@ -80,6 +87,9 @@ mod column {
     pub const INTEREST: usize = 57;
     pub const TOP: usize = 58;
     pub const PLAYED: usize = 59;
+    pub const CARDS: usize = 61;
+    pub const FACES: usize = 62;
+    pub const RANK: usize = 63;
 }
 
 /// One decision as numbers.
@@ -133,7 +143,7 @@ impl Writer<'_> {
         self.observation.tokens[row + column] = value.clamp(-8.0, 8.0) as f32;
     }
 
-    /// Finishes a token. Things beyond the last token cannot be seen, which takes 19 more than usual.
+    /// Finishes a token. Things beyond the last token cannot be seen, which takes much more than usual.
     fn finish(&mut self, kind: usize, place: Place, known: &Appraised, legal: [Option<Action>; 2]) {
         use column::*;
         self.set(place as usize, 1.0);
@@ -267,8 +277,9 @@ impl Observation {
         }
     }
 
-    /// Describes a decision before a blind, in a shop or about a pack.
-    pub fn new(view: &View, known: &Appraisal, profile: &Profile) -> Self {
+    /// Describes a decision. `choices` are the plays and discards to choose from, first the engine's own; empty outside of
+    /// a hand.
+    pub fn new(view: &View, known: &Appraisal, choices: &[Choice], profile: &Profile) -> Self {
         let mut observation = Observation::empty();
         let state = view.state();
         let (suits, ranks) = suits_and_ranks(view.all_cards());
@@ -281,6 +292,7 @@ impl Observation {
             hands: known.hands,
             played: f64::from(played.max(1)),
         };
+        writer.choices(choices);
         writer.things(known);
         observation.mark_best();
         observation.general(view);
@@ -293,7 +305,8 @@ impl Observation {
         let net = |i: usize| self.tokens[i * TOKEN_FEATURES + column::NET];
         let offers = (0..self.count).filter(|&i| {
             let row = &self.tokens[i * TOKEN_FEATURES..];
-            row[Place::Joker as usize] == 0.0 && row[Place::Consumable as usize] == 0.0
+            let offered = [Place::Item, Place::Voucher, Place::Pack, Place::PackCard];
+            offered.into_iter().any(|place| row[place as usize] > 0.0)
         });
         let best = offers
             .filter(|&i| net(i) > 0.0)
@@ -345,8 +358,8 @@ impl Observation {
             x.into()
         }
 
-        let phase = [Phase::Blind, Phase::Shop, Phase::Pack];
-        one_of(&mut push, 3, phase.iter().position(|p| *p == view.phase()));
+        let phase = [Phase::Blind, Phase::Shop, Phase::Pack, Phase::Hand];
+        one_of(&mut push, 4, phase.iter().position(|p| *p == view.phase()));
         push(of(state.ante) / 8.0);
         one_of(&mut push, 9, Some(state.ante.clamp(0, 8) as usize));
         // The blind that comes next: in a shop it is not chosen yet.
@@ -449,11 +462,96 @@ impl Observation {
         push(pack.map_or(0.0, |(_, choices)| f64::from(choices) / 2.0));
         one_of(&mut push, 5, pack.map(|(kind, _)| kind.info().set as usize));
         profile.write(|value| push(f64::from(value)));
+
+        // The current hand.
+        let playing = view.phase() == Phase::Hand;
+        let now = |value: f64| if playing { value } else { 0.0 };
+        let blind = &state.blind;
+        push(now(state.chips / blind.chips.max(1.0)));
+        push(now((blind.chips - state.chips).max(1.0).ln() / 10.0));
+        push(now(of(state.hands_left) / 5.0));
+        push(now(of(state.discards_left) / 5.0));
+        push(now(of(state.round_hands_played) / 5.0));
+        push(now(of(state.round_discards_used) / 5.0));
+        push(now(flag(blind.disabled)));
+        push(now(view.hand().len() as f64 / 10.0));
+        push(now(view.hand().iter().filter(|c| c.is_none()).count()
+            as f64
+            / 5.0));
+        push(now(view.deck_size() as f64 / 52.0));
+        push(now(flag(blind.only_hand.is_some())));
+        // Hands that The Eye does not allow any more, or the only one that The Mouth allows.
+        for hand in Hand::ALL {
+            let used = blind.hands >> hand as u8 & 1 != 0;
+            push(now(flag(used || blind.only_hand == Some(hand))));
+        }
         assert_eq!(at, GLOBAL_FEATURES, "every number has its place");
     }
 }
 
 impl Writer<'_> {
+    fn choices(&mut self, choices: &[Choice]) {
+        use column::*;
+        let Some(first) = choices.first() else { return };
+        // The engine's choice, then those with the best chances.
+        let mut others: Vec<&Choice> = choices[1..].iter().collect();
+        others.sort_by(|a, b| b.value.total_cmp(&a.value));
+        let state = self.view.state();
+        let need = (state.blind.chips - state.chips).max(1.0);
+        for (i, choice) in std::iter::once(first)
+            .chain(others)
+            .take(CHOICES)
+            .enumerate()
+        {
+            let (Action::Play(cards) | Action::Discard(cards)) = choice.action else {
+                continue;
+            };
+            let count = f64::from(cards.count_ones());
+            self.set(CARDS, count / 5.0);
+            let hand = self.view.hand().iter().enumerate();
+            let chosen = hand.filter(|(i, _)| cards >> i & 1 != 0);
+            let (mut ranks, mut faces) = (0.0, 0.0);
+            let row = self.observation.count * TOKEN_FEATURES;
+            for card in chosen.filter_map(|(_, card)| card.as_ref()) {
+                let mut add = |column: usize| self.observation.tokens[row + column] += 0.2;
+                add(SUIT + card.suit as usize);
+                if card.enhancement != Enhancement::None {
+                    add(ENHANCEMENT + card.enhancement as usize - 1);
+                }
+                if card.seal != Seal::None {
+                    add(SEAL + card.seal as usize - 1);
+                }
+                if card.edition != Edition::None {
+                    add(EDITION + card.edition as usize - 1);
+                }
+                ranks += f64::from(card.rank) / 14.0;
+                faces += flag((11..=13).contains(&card.rank));
+            }
+            self.set(RANK, ranks / count);
+            self.set(FACES, faces / 5.0);
+            self.set(TOP, flag(i == 0));
+            let (mut kind, mut reach) = (DISCARD, 0.0);
+            if choice.is_play() {
+                kind = choice.hand.map_or(DISCARD + 1, |hand| HAND + hand as usize);
+                reach = (choice.expected.max(1.0) / need).ln() / 2.0;
+            }
+            if let Some(hand) = choice.hand {
+                let level = &state.hands[hand as usize];
+                self.set(LEVEL, f64::from(level.level) / 10.0);
+                self.set(BEST, self.hands[hand as usize]);
+                self.set(PLAYED, f64::from(level.played) / self.played);
+            }
+            let known = Appraised {
+                log: choice.expected.ln_1p() / 5.0,
+                dollars: choice.dollars,
+                swap_log: reach,
+                value: 20.0 * choice.value,
+                ..Appraised::default()
+            };
+            self.finish(kind, Place::Choice, &known, [Some(choice.action), None]);
+        }
+    }
+
     fn things(&mut self, known: &Appraisal) {
         let view = self.view;
         let state = view.state();

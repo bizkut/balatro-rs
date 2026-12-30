@@ -1,49 +1,36 @@
-use crate::env::measuring;
-use crate::{Net, Observation, Profile, best_legal};
-use balatro_engine::{Appraiser, Decision, Engine, Samples, View, Weights};
-use balatro_exact::Phase;
+use crate::seat::{Look, Seat};
+use crate::{Config, Net, Observation, Profile, best_legal};
+use balatro_engine::{Decision, View};
 use std::sync::Arc;
 
-/// Plays one run: the network decides about strategy, the engine plays the hands. Every run needs a new player.
+/// Plays one run: the network decides, the engine does what the network was not trained for. Every run needs a new
+/// player.
 #[derive(Clone, Debug)]
 pub struct Player {
     net: Arc<Net>,
-    engine: Engine,
-    appraiser: Appraiser,
-    profile: Profile,
+    seat: Seat,
 }
 
 impl Player {
-    /// `measure`: hands on which builds are measured, as in training. `seed` must not depend on hidden things of the
-    /// run.
-    pub fn new(
-        net: Arc<Net>,
-        profile: Profile,
-        samples: Samples,
-        measure: usize,
-        seed: u64,
-    ) -> Self {
-        let weights = Weights::default();
+    /// `config` as in training. `seed` must not depend on hidden things of the run.
+    pub fn new(net: Arc<Net>, config: &Config, profile: Profile, seed: u64) -> Self {
         Player {
             net,
-            engine: Engine::new(&weights, samples, seed),
-            appraiser: Appraiser::new(&weights, measuring(samples, measure), !seed),
-            profile,
+            seat: Seat::new(config, profile, seed),
         }
-    }
-
-    pub fn observe(&mut self, view: &View) -> Observation {
-        let known = self.appraiser.appraise(view);
-        Observation::new(view, &known, &self.profile)
     }
 
     /// The next move; `None` when there is nothing left to do.
     pub fn decide(&mut self, view: &View) -> Option<Decision> {
-        if !matches!(view.phase(), Phase::Blind | Phase::Shop | Phase::Pack) {
-            return self.engine.decide(view);
+        match self.seat.look(view) {
+            Look::Do(decision) => Some(decision),
+            Look::Choose(seen) => self.choose(&seen),
+            Look::Nothing => None,
         }
-        let seen = self.observe(view);
-        let best = best_legal(&self.net.run(&seen).logits, &seen.actions)?;
+    }
+
+    fn choose(&self, seen: &Observation) -> Option<Decision> {
+        let best = best_legal(&self.net.run(seen).logits, &seen.actions)?;
         seen.actions[best].map(Decision::Act)
     }
 }

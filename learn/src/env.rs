@@ -1,7 +1,8 @@
 use crate::observe::{ACTIONS, Observation};
 use crate::random::Random;
+use crate::seat::{Look, Seat};
 use crate::{Profile, Unlocks};
-use balatro_engine::{Appraiser, Decision, Engine, Samples, View, Weights};
+use balatro_engine::{Decision, Samples, View};
 use balatro_exact::{Options, Phase, Run, Slot};
 
 /// Settings of the training environment.
@@ -10,7 +11,9 @@ pub struct Config {
     /// Deck and stake; the locks come from `unlocks`.
     pub options: Options,
     pub unlocks: Unlocks,
-    /// Sample counts of the engine that plays the hands.
+    /// Let the network choose among the engine's plays and discards, and use or sell things during a hand.
+    pub hands: bool,
+    /// Sample counts of the engine.
     pub samples: Samples,
     /// Hands on which builds are measured for the observation.
     pub measure: usize,
@@ -31,6 +34,7 @@ impl Default for Config {
         Config {
             options: Options::default(),
             unlocks: Unlocks::Random,
+            hands: false,
             samples: Samples::default(),
             measure: 16,
             blind_reward: 0.02,
@@ -48,7 +52,7 @@ pub struct Finished {
     pub won: bool,
     /// The ante of the last blind, 9 after a win.
     pub ante: i32,
-    /// Strategic decisions.
+    /// Decisions of the network.
     pub decisions: u32,
     pub truncated: bool,
 }
@@ -61,15 +65,13 @@ pub struct Outcome {
     pub finished: Option<Finished>,
 }
 
-/// Runs one after another. Only strategic decisions are asked for, the engine plays the hands.
+/// Runs one after another. Only the decisions of the network are asked for, the engine does the rest.
 #[derive(Clone, Debug)]
 pub struct Env {
     config: Config,
     random: Random,
     run: Run,
-    engine: Engine,
-    appraiser: Appraiser,
-    profile: Profile,
+    seat: Seat,
     /// The position of the current blind, counted from 0 in ante 1.
     blind: i32,
     /// Blinds that were paid for already. Hieroglyph leads back to earlier ones.
@@ -79,48 +81,19 @@ pub struct Env {
     advice: Option<usize>,
 }
 
-/// Lets the engine play the current hand until the next strategic decision. Returns `false` when there is none.
-fn play_hands(run: &mut Run, engine: &mut Engine) -> bool {
-    loop {
-        if run.won || run.phase == Phase::Over {
-            return false;
-        }
-        if !matches!(run.phase, Phase::Hand | Phase::CashOut) {
-            return true;
-        }
-        // Without any cards the game waits forever, which counts as lost.
-        let Some(decision) = engine.decide(&View::new(run)) else {
-            return false;
-        };
-        decision
-            .perform(run)
-            .expect("the engine plays by the rules");
-    }
-}
-
-pub(crate) fn measuring(samples: Samples, hands: usize) -> Samples {
-    Samples {
-        build: hands.max(1),
-        ..samples
-    }
-}
-
 impl Env {
     pub fn new(config: &Config, seed: u64) -> Self {
-        let mut random = Random::new(seed);
         // The first run is replaced at once.
         let mut env = Env {
             run: Run::new("1", &config.options),
-            engine: Engine::new(&Weights::default(), config.samples, 0),
-            appraiser: Appraiser::new(&Weights::default(), config.samples, 0),
-            profile: Profile::default(),
+            seat: Seat::new(config, Profile::default(), 0),
             blind: 0,
             paid: 0,
             decisions: 0,
             observation: Observation::empty(),
             advice: None,
             config: config.clone(),
-            random: Random::new(random.next()),
+            random: Random::new(seed),
         };
         env.restart();
         env
@@ -129,7 +102,7 @@ impl Env {
     pub fn set_teach(&mut self, teach: bool) {
         self.config.teach = teach;
         if teach && self.advice.is_none() {
-            self.look();
+            self.advice = self.seat.advise(&View::new(&self.run), &self.observation);
         }
     }
 
@@ -138,7 +111,7 @@ impl Env {
     }
 
     pub fn profile(&self) -> &Profile {
-        &self.profile
+        self.seat.profile()
     }
 
     pub fn observation(&self) -> &Observation {
@@ -152,62 +125,66 @@ impl Env {
 
     fn restart(&mut self) {
         let seed = self.random.seed();
-        self.profile = Profile::sample(self.config.unlocks, &mut self.random);
+        let profile = Profile::sample(self.config.unlocks, &mut self.random);
         let options = Options {
-            locks: self.profile.locks.clone(),
+            locks: profile.locks.clone(),
             ..self.config.options.clone()
         };
         self.run = Run::new(&seed, &options);
         // The engine's luck has nothing to do with that of the run.
-        let weights = Weights::default();
-        let samples = self.config.samples;
-        self.engine = Engine::new(&weights, samples, self.random.next());
-        let measuring = measuring(samples, self.config.measure);
-        self.appraiser = Appraiser::new(&weights, measuring, self.random.next());
+        self.seat = Seat::new(&self.config, profile, self.random.next());
         (self.blind, self.paid, self.decisions) = (0, 0, 0);
-        self.look();
+        self.go_on(&mut 0.0);
     }
 
-    fn look(&mut self) {
-        let view = View::new(&self.run);
-        let known = self.appraiser.appraise(&view);
-        self.observation = Observation::new(&view, &known, &self.profile);
-        self.advice = None;
-        if self.config.teach {
-            let decision = self.engine.decide(&view);
-            let actions = &self.observation.actions;
-            self.advice = decision.and_then(|decision| match decision {
-                Decision::Act(action) => actions.iter().position(|a| *a == Some(action)),
-                Decision::Arrange(_) => None,
-            });
+    fn perform(&mut self, decision: &Decision, reward: &mut f32) {
+        let run = &mut self.run;
+        if run.phase == Phase::Blind {
+            let slot = run.blinds.next as i32;
+            self.blind = (run.state.ante - 1) * Slot::ALL.len() as i32 + slot;
+        }
+        let playing = run.phase == Phase::Hand;
+        decision.perform(run).expect("a legal decision");
+        let beaten = playing && (run.won || run.phase == Phase::CashOut);
+        let new = self.blind + 1 - self.paid;
+        if beaten && new > 0 {
+            // Skipped blinds are paid with the next one that is beaten.
+            *reward += new as f32 * self.config.blind_reward;
+            self.paid = self.blind + 1;
         }
     }
 
-    /// Performs an action and everything up to the next strategic decision.
+    /// Lets the engine act until the next decision of the network. Returns `false` when the run is over, or when no card
+    /// is left, where the game waits forever.
+    fn go_on(&mut self, reward: &mut f32) -> bool {
+        while !self.run.won && self.run.phase != Phase::Over {
+            let view = View::new(&self.run);
+            match self.seat.look(&view) {
+                Look::Do(decision) => self.perform(&decision, reward),
+                Look::Choose(seen) => {
+                    self.observation = *seen;
+                    let teach = self.config.teach;
+                    let advice = teach.then(|| self.seat.advise(&view, &self.observation));
+                    self.advice = advice.flatten();
+                    return true;
+                }
+                Look::Nothing => return false,
+            }
+        }
+        false
+    }
+
+    /// Performs an action and everything up to the next decision of the network.
     ///
     /// # Panics
     /// When the action is not possible.
     pub fn step(&mut self, action: usize) -> Outcome {
         assert!(action < ACTIONS, "action {action}");
         let action = self.observation.actions[action].expect("a possible action");
-        if self.run.phase == Phase::Blind {
-            let slot = self.run.blinds.next as i32;
-            self.blind = (self.run.state.ante - 1) * Slot::ALL.len() as i32 + slot;
-        }
-        self.run.step(action).expect("a legal action");
-        self.decisions += 1;
         let mut outcome = Outcome::default();
-        let playing = self.run.phase == Phase::Hand;
-        let goes_on = play_hands(&mut self.run, &mut self.engine);
-        // Whoever sees another decision after a hand has beaten the blind.
-        if playing && (goes_on || self.run.won) {
-            let new = self.blind + 1 - self.paid;
-            if new > 0 {
-                // Skipped blinds are paid with the next one that is beaten.
-                outcome.reward += new as f32 * self.config.blind_reward;
-                self.paid = self.blind + 1;
-            }
-        }
+        self.decisions += 1;
+        self.perform(&Decision::Act(action), &mut outcome.reward);
+        let goes_on = self.go_on(&mut outcome.reward);
         if self.run.won {
             outcome.reward += self.config.win_reward;
         }
@@ -220,8 +197,6 @@ impl Env {
                 truncated,
             });
             self.restart();
-        } else {
-            self.look();
         }
         outcome
     }
@@ -252,7 +227,7 @@ mod tests {
         for hand in balatro_exact::Hand::ALL {
             env.run.grant_levels(hand, 200);
         }
-        env.look();
+        env.go_on(&mut 0.0);
         env
     }
 
@@ -310,7 +285,7 @@ mod tests {
         };
         let mut env = Env::new(&config, 1);
         env.run = strong().run;
-        env.look();
+        env.go_on(&mut 0.0);
         act(&mut env, Action::SelectBlind);
         act(&mut env, Action::LeaveShop);
         let end = act(&mut env, Action::SelectBlind).finished;

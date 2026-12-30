@@ -36,13 +36,7 @@ fn play(who: &Opponent, seed: String, options: Options, number: u64, config: &Co
     let mut engine = Engine::new(&Weights::default(), config.samples, number);
     let mut player = match who {
         Opponent::Engine => None,
-        Opponent::Net(net) => Some(Player::new(
-            net.clone(),
-            profile,
-            config.samples,
-            config.measure,
-            number,
-        )),
+        Opponent::Net(net) => Some(Player::new(net.clone(), config, profile, number)),
     };
     let mut search = Search::new(config.search, config.samples, number);
     let (mut moves, mut decisions) = (Vec::new(), 0);

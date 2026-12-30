@@ -44,6 +44,7 @@ add("--stake", type=int, default=1)
 add("--unlocks", default="random", choices=["all", "fresh", "random"])
 add("--measure", type=int, default=12, help="hands on which builds are measured")
 add("--samples", type=int, nargs=6, default=[7, 8, 3, 5, 8, 12], help="draw outlook order plays plays_filled luck")
+add("--hands", action="store_true", help="also choose among the engine's plays and discards")
 add("--imitate", type=float, default=1.5e6, help="decisions to learn from the engine first")
 add("--width", type=int, default=128)
 add("--layers", type=int, default=3)
@@ -265,6 +266,7 @@ class Training:
                 stake=args.stake,
                 unlocks=args.unlocks,
                 measure=args.measure,
+                hands=args.hands,
                 samples=args.samples,
                 blind_reward=args.blind_reward,
                 win_reward=args.win_reward,

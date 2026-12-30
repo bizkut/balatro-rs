@@ -19,6 +19,7 @@ class Settings(c.Structure):
         ("samples", c.c_uint32 * 6),
         ("most_decisions", c.c_uint32),
         ("teach", c.c_uint32),
+        ("hands", c.c_uint32),
         ("blind_reward", c.c_float),
         ("win_reward", c.c_float),
     ]
@@ -31,6 +32,7 @@ def settings(
     measure=16,
     samples=(0, 0, 0, 0, 0, 0),
     teach=False,
+    hands=False,
     blind_reward=0.02,
     win_reward=1.0,
     most_decisions=1000,
@@ -44,6 +46,7 @@ def settings(
         (c.c_uint32 * 6)(*samples),
         most_decisions,
         int(teach),
+        int(hands),
         blind_reward,
         win_reward,
     )

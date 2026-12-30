@@ -20,6 +20,8 @@ pub struct Settings {
     pub samples: [u32; 6],
     pub most_decisions: u32,
     pub teach: u32,
+    /// Whether the network chooses plays and discards as well.
+    pub hands: u32,
     pub blind_reward: f32,
     pub win_reward: f32,
 }
@@ -38,6 +40,7 @@ impl Settings {
             win_reward: self.win_reward,
             most_decisions: self.most_decisions,
             teach: self.teach != 0,
+            hands: self.hands != 0,
             ..Config::default()
         };
         let names = ["draw", "outlook", "order", "plays", "plays_filled", "luck"];
