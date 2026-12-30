@@ -138,6 +138,8 @@ pub struct Card {
     /// 2 to 14, Jack is 11 and Ace is 14.
     pub rank: u8,
     pub suit: Suit,
+    /// The first suit of the card, which breaks ties when the hand is sorted.
+    pub original_suit: Suit,
     pub enhancement: Enhancement,
     pub edition: Edition,
     pub seal: Seal,
@@ -148,6 +150,9 @@ pub struct Card {
     pub face_down: bool,
     /// Selected by Cerulean Bell.
     pub forced_selection: bool,
+    /// The game's `added_to_deck`: bought or copied cards make the blind check all debuffs again when they are
+    /// destroyed.
+    pub in_deck: bool,
 }
 
 impl Card {
@@ -157,6 +162,7 @@ impl Card {
             perma_bonus: 0,
             rank,
             suit,
+            original_suit: suit,
             enhancement: Enhancement::None,
             edition: Edition::None,
             seal: Seal::None,
@@ -165,6 +171,7 @@ impl Card {
             played_this_ante: false,
             face_down: false,
             forced_selection: false,
+            in_deck: false,
         }
     }
 

@@ -14,6 +14,8 @@ pub struct Joker {
     pub rental: bool,
     pub pinned: bool,
     pub face_down: bool,
+    /// The game's `added_to_deck`: permanent effects like hand size are applied.
+    pub in_deck: bool,
     /// Rounds until a perishable joker is debuffed.
     pub perish_tally: u8,
     /// The hand To Do List asks for.
@@ -58,6 +60,7 @@ impl Joker {
             rental: false,
             pinned: false,
             face_down: false,
+            in_deck: false,
             perish_tally: 0,
             hand: None,
             id,
@@ -250,6 +253,7 @@ pub struct RunState {
     pub probability: f64,
     pub hands_per_round: i32,
     pub discards_per_round: i32,
+    /// Can be negative, which counts as 0.
     pub hand_size: i32,
     pub joker_slots: i32,
     pub consumable_slots: i32,
@@ -279,8 +283,8 @@ pub struct RunState {
     /// Draw pile; the game draws from the end.
     pub deck: Vec<Card>,
     pub discard: Vec<Card>,
-    /// Id of the next playing card.
-    pub next_card_id: u32,
+    /// Id of the next card of any kind.
+    pub next_id: u32,
 }
 
 impl RunState {

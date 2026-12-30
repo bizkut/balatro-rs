@@ -4,10 +4,14 @@
 use balatro_exact::*;
 use serde_json::Value;
 
+#[track_caller]
 pub fn number(v: &Value) -> f64 {
-    v.as_f64().unwrap_or_else(|| panic!("not a number: {v}"))
+    let number = v.as_f64();
+    assert!(number.is_some(), "not a number: {v}");
+    number.unwrap_or_default()
 }
 
+#[track_caller]
 fn int(v: &Value) -> i64 {
     let n = number(v);
     assert_eq!(n, n.trunc());
@@ -33,7 +37,7 @@ pub fn enhancement(v: &Value) -> Enhancement {
         .expect("enhancement")
 }
 
-fn edition(v: &Value) -> Edition {
+pub fn edition(v: &Value) -> Edition {
     match v.as_str() {
         None => Edition::None,
         Some("foil") => Edition::Foil,
@@ -46,7 +50,8 @@ fn edition(v: &Value) -> Edition {
 
 pub fn card(v: &Value) -> Card {
     let mut card = Card::new(
-        int(&v["id"]) as u32,
+        // Cards for sale have no number yet.
+        v["id"].as_f64().unwrap_or(0.0) as u32,
         int(&v["rank"]) as u8,
         suit(&v["suit"]),
     );
@@ -100,11 +105,12 @@ pub fn set_ability(joker: &mut Joker, ability: &Value) {
     joker.counter = int(counter) as i32;
 }
 
-fn joker(id: usize, v: &Value) -> Joker {
+pub fn joker(id: usize, v: &Value) -> Joker {
     let kind = JokerKind::from_key(v["key"].as_str().unwrap()).expect("joker");
     let mut joker = Joker::new(kind, id as u32, 0);
     joker.edition = edition(&v["edition"]);
     joker.debuff = flag(&v["debuff"]);
+    joker.face_down = flag(&v["face_down"]);
     joker.eternal = flag(&v["eternal"]);
     joker.perishable = flag(&v["perishable"]);
     joker.rental = flag(&v["rental"]);
@@ -115,7 +121,7 @@ fn joker(id: usize, v: &Value) -> Joker {
     joker
 }
 
-fn consumable(id: usize, v: &Value) -> Consumable {
+pub fn consumable(id: usize, v: &Value) -> Consumable {
     Consumable {
         kind: ConsumableKind::from_key(v["key"].as_str().unwrap()).expect("consumable"),
         negative: edition(&v["edition"]) == Edition::Negative,
@@ -216,9 +222,9 @@ pub fn state(v: &Value, hand: &Value) -> RunState {
         hand: cards(hand),
         deck: cards(&v["deck"]),
         discard: cards(&v["discard"]),
-        next_card_id: 0,
+        next_id: 0,
     };
-    state.next_card_id = 1 + state.playing_cards().map(|c| c.id).max().unwrap_or(0);
+    state.next_id = 1 + state.playing_cards().map(|c| c.id).max().unwrap_or(0);
     state
 }
 
@@ -291,6 +297,17 @@ pub fn first_round(jokers: &[JokerKind], hand: &[(u8, Suit)]) -> RunState {
         hand,
         deck,
         discard: Vec::new(),
-        next_card_id: 53,
+        next_id: 53,
+    }
+}
+
+/// Spoils the values that the game derives from the rest of the state in every frame.
+pub fn spoil_derived(joker: &mut Joker) {
+    use JokerKind::*;
+    match joker.kind {
+        Throwback | JokerStencil => joker.x_mult = -7.0,
+        Swashbuckler => joker.mult = -7.0,
+        DriversLicense | SteelJoker | StoneJoker | Cloud9 => joker.counter = -7,
+        _ => {}
     }
 }

@@ -49,7 +49,7 @@ fn dna_feeds_hologram_in_the_same_hand() {
         state.hand.iter().map(|c| c.rank).collect::<Vec<_>>(),
         [2, 14, 14]
     );
-    assert_eq!((state.playing_card_count(), state.next_card_id), (54, 55));
+    assert_eq!((state.playing_card_count(), state.next_id), (54, 55));
 }
 
 #[test]

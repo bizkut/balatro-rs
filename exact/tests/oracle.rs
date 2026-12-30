@@ -14,17 +14,6 @@ fn close(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() <= 1e-9 * a.abs().max(b.abs())
 }
 
-/// Spoils the values that the game derives from the rest of the state in every frame.
-fn spoil_derived(joker: &mut Joker) {
-    use JokerKind::*;
-    match joker.kind {
-        Throwback | JokerStencil => joker.x_mult = -7.0,
-        Swashbuckler => joker.mult = -7.0,
-        DriversLicense | SteelJoker | StoneJoker | Cloud9 => joker.counter = -7,
-        _ => {}
-    }
-}
-
 fn same_joker(ours: &Joker, theirs: &Joker) -> bool {
     close(ours.mult, theirs.mult)
         && close(ours.x_mult, theirs.x_mult)

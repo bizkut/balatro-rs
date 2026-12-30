@@ -130,6 +130,76 @@ pub struct HandInfo {
     pub visible: bool,
 }
 
+/// A skip tag.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TagInfo {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub min_ante: i32,
+    /// Only offered once this joker or edition has been discovered.
+    pub requires: Option<&'static str>,
+    pub config: Config,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PackSet {
+    Arcana,
+    Celestial,
+    Standard,
+    Buffoon,
+    Spectral,
+}
+
+/// A booster pack.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct PackInfo {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub set: PackSet,
+    pub cost: i32,
+    pub weight: f64,
+    /// Number of cards in the pack.
+    pub size: u8,
+    /// Number of cards to choose.
+    pub choose: u8,
+}
+
+const fn tag(
+    key: &'static str,
+    name: &'static str,
+    min_ante: i32,
+    requires: Option<&'static str>,
+    config: Config,
+) -> TagInfo {
+    TagInfo {
+        key,
+        name,
+        min_ante,
+        requires,
+        config,
+    }
+}
+
+const fn pack(
+    key: &'static str,
+    name: &'static str,
+    set: PackSet,
+    cost: i32,
+    weight: f64,
+    size: u8,
+    choose: u8,
+) -> PackInfo {
+    PackInfo {
+        key,
+        name,
+        set,
+        cost,
+        weight,
+        size,
+        choose,
+    }
+}
+
 const fn joker(
     key: &'static str,
     name: &'static str,
@@ -586,4 +656,70 @@ table! {
     TwoPair = hand("Two Pair", 20.0, 2.0, 20.0, 1.0, true),
     Pair = hand("Pair", 10.0, 2.0, 15.0, 1.0, true),
     HighCard = hand("High Card", 5.0, 1.0, 10.0, 1.0, true),
+}
+
+table! {
+    /// Skip tags in collection order.
+    pub enum TagKind, TAGS: [TagInfo; 24];
+    Uncommon = tag("tag_uncommon", "Uncommon Tag", 0, None, &[("type", Str("store_joker_create"))]),
+    Rare = tag("tag_rare", "Rare Tag", 0, Some("j_blueprint"), &[("type", Str("store_joker_create")), ("odds", Num(3.0))]),
+    Negative = tag("tag_negative", "Negative Tag", 2, Some("e_negative"), &[("type", Str("store_joker_modify")), ("edition", Str("negative")), ("odds", Num(5.0))]),
+    Foil = tag("tag_foil", "Foil Tag", 0, Some("e_foil"), &[("type", Str("store_joker_modify")), ("edition", Str("foil")), ("odds", Num(2.0))]),
+    Holographic = tag("tag_holo", "Holographic Tag", 0, Some("e_holo"), &[("type", Str("store_joker_modify")), ("edition", Str("holo")), ("odds", Num(3.0))]),
+    Polychrome = tag("tag_polychrome", "Polychrome Tag", 0, Some("e_polychrome"), &[("type", Str("store_joker_modify")), ("edition", Str("polychrome")), ("odds", Num(4.0))]),
+    Investment = tag("tag_investment", "Investment Tag", 0, None, &[("type", Str("eval")), ("dollars", Num(25.0))]),
+    Voucher = tag("tag_voucher", "Voucher Tag", 0, None, &[("type", Str("voucher_add"))]),
+    Boss = tag("tag_boss", "Boss Tag", 0, None, &[("type", Str("new_blind_choice"))]),
+    Standard = tag("tag_standard", "Standard Tag", 2, None, &[("type", Str("new_blind_choice"))]),
+    Charm = tag("tag_charm", "Charm Tag", 0, None, &[("type", Str("new_blind_choice"))]),
+    Meteor = tag("tag_meteor", "Meteor Tag", 2, None, &[("type", Str("new_blind_choice"))]),
+    Buffoon = tag("tag_buffoon", "Buffoon Tag", 2, None, &[("type", Str("new_blind_choice"))]),
+    Handy = tag("tag_handy", "Handy Tag", 2, None, &[("type", Str("immediate")), ("dollars_per_hand", Num(1.0))]),
+    Garbage = tag("tag_garbage", "Garbage Tag", 2, None, &[("type", Str("immediate")), ("dollars_per_discard", Num(1.0))]),
+    Ethereal = tag("tag_ethereal", "Ethereal Tag", 2, None, &[("type", Str("new_blind_choice"))]),
+    Coupon = tag("tag_coupon", "Coupon Tag", 0, None, &[("type", Str("shop_final_pass"))]),
+    Double = tag("tag_double", "Double Tag", 0, None, &[("type", Str("tag_add"))]),
+    Juggle = tag("tag_juggle", "Juggle Tag", 0, None, &[("type", Str("round_start_bonus")), ("h_size", Num(3.0))]),
+    D6 = tag("tag_d_six", "D6 Tag", 0, None, &[("type", Str("shop_start"))]),
+    TopUp = tag("tag_top_up", "Top-up Tag", 2, None, &[("type", Str("immediate")), ("spawn_jokers", Num(2.0))]),
+    Skip = tag("tag_skip", "Skip Tag", 0, None, &[("type", Str("immediate")), ("skip_bonus", Num(5.0))]),
+    Orbital = tag("tag_orbital", "Orbital Tag", 2, None, &[("type", Str("immediate")), ("levels", Num(3.0))]),
+    Economy = tag("tag_economy", "Economy Tag", 0, None, &[("type", Str("immediate")), ("max", Num(40.0))]),
+}
+
+table! {
+    /// Booster packs in the order in which the shop draws them.
+    pub enum PackKind, PACKS: [PackInfo; 32];
+    ArcanaNormal1 = pack("p_arcana_normal_1", "Arcana Pack", PackSet::Arcana, 4, 1.0, 3, 1),
+    ArcanaNormal2 = pack("p_arcana_normal_2", "Arcana Pack", PackSet::Arcana, 4, 1.0, 3, 1),
+    ArcanaNormal3 = pack("p_arcana_normal_3", "Arcana Pack", PackSet::Arcana, 4, 1.0, 3, 1),
+    ArcanaNormal4 = pack("p_arcana_normal_4", "Arcana Pack", PackSet::Arcana, 4, 1.0, 3, 1),
+    ArcanaJumbo1 = pack("p_arcana_jumbo_1", "Jumbo Arcana Pack", PackSet::Arcana, 6, 1.0, 5, 1),
+    ArcanaJumbo2 = pack("p_arcana_jumbo_2", "Jumbo Arcana Pack", PackSet::Arcana, 6, 1.0, 5, 1),
+    ArcanaMega1 = pack("p_arcana_mega_1", "Mega Arcana Pack", PackSet::Arcana, 8, 0.25, 5, 2),
+    ArcanaMega2 = pack("p_arcana_mega_2", "Mega Arcana Pack", PackSet::Arcana, 8, 0.25, 5, 2),
+    CelestialNormal1 = pack("p_celestial_normal_1", "Celestial Pack", PackSet::Celestial, 4, 1.0, 3, 1),
+    CelestialNormal2 = pack("p_celestial_normal_2", "Celestial Pack", PackSet::Celestial, 4, 1.0, 3, 1),
+    CelestialNormal3 = pack("p_celestial_normal_3", "Celestial Pack", PackSet::Celestial, 4, 1.0, 3, 1),
+    CelestialNormal4 = pack("p_celestial_normal_4", "Celestial Pack", PackSet::Celestial, 4, 1.0, 3, 1),
+    CelestialJumbo1 = pack("p_celestial_jumbo_1", "Jumbo Celestial Pack", PackSet::Celestial, 6, 1.0, 5, 1),
+    CelestialJumbo2 = pack("p_celestial_jumbo_2", "Jumbo Celestial Pack", PackSet::Celestial, 6, 1.0, 5, 1),
+    CelestialMega1 = pack("p_celestial_mega_1", "Mega Celestial Pack", PackSet::Celestial, 8, 0.25, 5, 2),
+    CelestialMega2 = pack("p_celestial_mega_2", "Mega Celestial Pack", PackSet::Celestial, 8, 0.25, 5, 2),
+    StandardNormal1 = pack("p_standard_normal_1", "Standard Pack", PackSet::Standard, 4, 1.0, 3, 1),
+    StandardNormal2 = pack("p_standard_normal_2", "Standard Pack", PackSet::Standard, 4, 1.0, 3, 1),
+    StandardNormal3 = pack("p_standard_normal_3", "Standard Pack", PackSet::Standard, 4, 1.0, 3, 1),
+    StandardNormal4 = pack("p_standard_normal_4", "Standard Pack", PackSet::Standard, 4, 1.0, 3, 1),
+    StandardJumbo1 = pack("p_standard_jumbo_1", "Jumbo Standard Pack", PackSet::Standard, 6, 1.0, 5, 1),
+    StandardJumbo2 = pack("p_standard_jumbo_2", "Jumbo Standard Pack", PackSet::Standard, 6, 1.0, 5, 1),
+    StandardMega1 = pack("p_standard_mega_1", "Mega Standard Pack", PackSet::Standard, 8, 0.25, 5, 2),
+    StandardMega2 = pack("p_standard_mega_2", "Mega Standard Pack", PackSet::Standard, 8, 0.25, 5, 2),
+    BuffoonNormal1 = pack("p_buffoon_normal_1", "Buffoon Pack", PackSet::Buffoon, 4, 0.6, 2, 1),
+    BuffoonNormal2 = pack("p_buffoon_normal_2", "Buffoon Pack", PackSet::Buffoon, 4, 0.6, 2, 1),
+    BuffoonJumbo1 = pack("p_buffoon_jumbo_1", "Jumbo Buffoon Pack", PackSet::Buffoon, 6, 0.6, 4, 1),
+    BuffoonMega1 = pack("p_buffoon_mega_1", "Mega Buffoon Pack", PackSet::Buffoon, 8, 0.15, 4, 2),
+    SpectralNormal1 = pack("p_spectral_normal_1", "Spectral Pack", PackSet::Spectral, 4, 0.3, 2, 1),
+    SpectralNormal2 = pack("p_spectral_normal_2", "Spectral Pack", PackSet::Spectral, 4, 0.3, 2, 1),
+    SpectralJumbo1 = pack("p_spectral_jumbo_1", "Jumbo Spectral Pack", PackSet::Spectral, 6, 0.3, 4, 1),
+    SpectralMega1 = pack("p_spectral_mega_1", "Mega Spectral Pack", PackSet::Spectral, 8, 0.07, 4, 2),
 }

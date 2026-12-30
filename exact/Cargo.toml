@@ -12,3 +12,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 [[bench]]
 name = "score"
 harness = false
+
+[[bench]]
+name = "run"
+harness = false

@@ -86,13 +86,15 @@ pub struct Played {
     pub score: Score,
     pub created: Vec<Created>,
     pub destroyed: Vec<Card>,
+    /// Jokers that are used up; they are already removed.
+    pub eaten: Vec<JokerKind>,
 }
 
 /// A joker effect: what acts, through Blueprint and Brainstorm, and on whose values.
 #[derive(Clone, Copy, Debug)]
-struct Act {
-    kind: JokerKind,
-    at: usize,
+pub(crate) struct Act {
+    pub kind: JokerKind,
+    pub at: usize,
 }
 
 /// One joker in the final pass.
@@ -166,7 +168,7 @@ const TYPED: [Typed; JokerKind::ALL.len()] = {
 };
 
 /// Follows Blueprint and Brainstorm from joker `i` to the joker that acts, which must be able to.
-fn resolve(jokers: &[Joker], mut i: usize) -> Option<Act> {
+pub(crate) fn resolve(jokers: &[Joker], mut i: usize) -> Option<Act> {
     for _ in 0..=jokers.len() {
         let joker = jokers.get(i).filter(|j| !j.debuff)?;
         i = match joker.kind {
@@ -1040,10 +1042,13 @@ impl RunState {
             || self.blind.is_active(BlindKind::CrimsonHeart) && !self.jokers.is_empty();
 
         self.jokers = out.jokers;
+        let mut eaten = Vec::new();
         for &i in out.eaten.iter().rev() {
-            if self.jokers.remove(i).edition == Edition::Negative {
+            let joker = self.jokers.remove(i);
+            if joker.edition == Edition::Negative {
                 self.joker_slots -= 1;
             }
+            eaten.push(joker.kind);
         }
         self.hand = out.held;
         self.hand
@@ -1051,8 +1056,9 @@ impl RunState {
             .for_each(|card| card.forced_selection = false);
         let first_copy = self.hand.len() - out.copies;
         for copy in &mut self.hand[first_copy..] {
-            copy.id = self.next_card_id;
-            self.next_card_id += 1;
+            copy.in_deck = true;
+            copy.id = self.next_id;
+            self.next_id += 1;
         }
         let mut destroyed = Vec::new();
         for (i, mut card) in out.played.into_iter().enumerate() {
@@ -1071,6 +1077,7 @@ impl RunState {
             score,
             created: out.created,
             destroyed,
+            eaten,
         }
     }
 }
