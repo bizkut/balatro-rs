@@ -845,8 +845,8 @@ impl Run {
         }
     }
 
-    /// `Blind:set_blind`.
-    fn set_blind(&mut self, kind: BlindKind) {
+    /// Chips that a blind with multiplier 1 needs in the current ante.
+    pub fn blind_chips(&self) -> f64 {
         let scaling = match self.state.stake {
             ..3 => 0,
             3..6 => 1,
@@ -857,10 +857,21 @@ impl Run {
         } else {
             1.0
         };
+        blind_amount(self.state.ante, scaling) * size
+    }
+
+    /// Hand size that the next Ectoplasm takes.
+    pub fn ectoplasm_cost(&self) -> i32 {
+        self.ecto_minus
+    }
+
+    /// `Blind:set_blind`.
+    fn set_blind(&mut self, kind: BlindKind) {
+        let base = self.blind_chips();
         let state = &mut self.state;
         state.blind = Blind {
             kind: Some(kind),
-            chips: blind_amount(state.ante, scaling) * kind.info().mult * size,
+            chips: base * kind.info().mult,
             prepped: kind != BlindKind::TheFish,
             ..Blind::NONE
         };

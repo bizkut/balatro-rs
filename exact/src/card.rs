@@ -14,7 +14,7 @@ pub enum Suit {
 impl Suit {
     pub const ALL: [Suit; 4] = [Suit::Spades, Suit::Hearts, Suit::Clubs, Suit::Diamonds];
 
-    pub(crate) const fn bit(self) -> u8 {
+    pub const fn bit(self) -> u8 {
         1 << self as u8
     }
 
@@ -230,8 +230,9 @@ impl Card {
         }
     }
 
-    /// The suits for which `Card:is_suit(suit, nil, true)` holds: a debuffed card keeps its printed suit.
-    pub(crate) fn flush_suits(&self, rules: Rules) -> u8 {
+    /// The suits for which `Card:is_suit(suit, nil, true)` holds, as [`Suit::bit`]s: a debuffed card keeps its printed
+    /// suit.
+    pub fn flush_suits(&self, rules: Rules) -> u8 {
         match self.enhancement {
             Enhancement::Stone => 0,
             Enhancement::Wild if !self.debuff => 0b1111,
@@ -244,7 +245,7 @@ impl Card {
     }
 
     /// `Card:get_chip_bonus` of a card that is not debuffed.
-    pub(crate) fn chips(&self) -> f64 {
+    pub fn chips(&self) -> f64 {
         let bonus = match self.enhancement {
             Enhancement::Stone => 50,
             Enhancement::Bonus => 30 + u32::from(self.nominal()),

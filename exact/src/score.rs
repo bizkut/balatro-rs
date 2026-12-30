@@ -333,14 +333,33 @@ impl<'a> Scorer<'a> {
     /// This is what happens from pressing the button to the final score (`evaluate_play`): one hand is used up and
     /// The Tooth takes its dollars. The Hook has to discard its cards before.
     pub fn evaluate<D: Dice>(&mut self, play: &[usize], dice: &mut D) -> Score {
-        let state = self.state;
-        let rules = self.rules;
+        let hand = &self.state.hand;
         let chosen = play.iter().fold(0u64, |m, &i| m | 1 << i);
         assert!(
             chosen.count_ones() as usize == play.len(),
             "a card is played twice"
         );
+        let held = hand
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| chosen & 1 << i == 0);
+        self.evaluate_cards(
+            play.iter().map(|&i| &hand[i]),
+            held.map(|(_, card)| card),
+            dice,
+        )
+    }
 
+    /// Like [`Scorer::evaluate`], but for any cards instead of those in the hand of the state: 1 to 5 to play while
+    /// `held` stay in hand. Everything else, like the number of cards in the deck, still comes from the state.
+    pub fn evaluate_cards<'c, D: Dice>(
+        &mut self,
+        play: impl IntoIterator<Item = &'c Card>,
+        held: impl IntoIterator<Item = &'c Card>,
+        dice: &mut D,
+    ) -> Score {
+        let state = self.state;
+        let rules = self.rules;
         let out = &mut self.out;
         out.eaten.clear();
         out.created.clear();
@@ -348,22 +367,14 @@ impl<'a> Scorer<'a> {
         out.copies = 0;
         out.jokers.clone_from(&self.jokers);
         out.played.clear();
-        out.played.extend(play.iter().map(|&i| Card {
+        out.played.extend(play.into_iter().map(|card| Card {
             played_this_ante: true,
             forced_selection: false,
             face_down: false,
-            ..state.hand[i]
+            ..*card
         }));
         out.held.clear();
-        let is_held = |&(i, _): &(usize, &Card)| chosen & 1 << i == 0;
-        out.held.extend(
-            state
-                .hand
-                .iter()
-                .enumerate()
-                .filter(is_held)
-                .map(|(_, card)| *card),
-        );
+        out.held.extend(held);
         out.blind = state.blind;
         out.blind.triggered = false;
 
@@ -391,7 +402,7 @@ impl<'a> Scorer<'a> {
             consumable_room: state.consumable_slots - state.consumables.len() as i32,
         };
         if state.blind.is_active(BlindKind::TheTooth) {
-            t.balance -= play.len() as i64;
+            t.balance -= self.out.played.len() as i64;
         }
         let balance = t.balance;
         if self.blind_forbids(hand, &mut t) {

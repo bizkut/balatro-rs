@@ -1,6 +1,8 @@
 //! Run states for tests: built by hand or exported from the game (`agent/tests/snapshot.lua`).
 #![allow(dead_code)] // every test uses a part of it
 
+pub mod replay;
+
 use balatro_exact::*;
 use serde_json::Value;
 

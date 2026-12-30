@@ -18,7 +18,8 @@ impl ConsumableKind {
         }
     }
 
-    fn enhancement(self) -> Option<Enhancement> {
+    /// The enhancement it gives to cards.
+    pub fn enhancement(self) -> Option<Enhancement> {
         Some(match self {
             ConsumableKind::TheMagician => Enhancement::Lucky,
             ConsumableKind::TheEmpress => Enhancement::Mult,
@@ -32,7 +33,8 @@ impl ConsumableKind {
         })
     }
 
-    fn suit(self) -> Option<Suit> {
+    /// The suit it gives to cards.
+    pub fn suit(self) -> Option<Suit> {
         Some(match self {
             ConsumableKind::TheStar => Suit::Diamonds,
             ConsumableKind::TheMoon => Suit::Clubs,
