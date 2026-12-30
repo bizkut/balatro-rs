@@ -54,11 +54,11 @@ add("--trace", type=float, default=0.96, help="lambda of the advantage estimates
 add("--epochs", type=int, default=2)
 add("--batch", type=int, default=4096)
 add("--imitate-rate", type=float, default=1e-3)
-add("--rate", type=float, default=1.5e-4, help="learning rate of PPO")
-add("--rate-last", type=float, default=5e-5)
+add("--rate", type=float, default=1.5e-4, help="learning rate of PPO at the start; --kl changes it")
+add("--kl", type=float, default=0.01, help="how far a rollout should move the policy")
 add("--entropy", type=float, default=0.01)
 add("--entropy-last", type=float, default=0.003)
-add("--anneal", type=float, default=2e7, help="PPO decisions after which the last values are reached")
+add("--anneal", type=float, default=2e7, help="PPO decisions after which the last entropy weight is reached")
 add("--clip", type=float, default=0.2)
 add("--most-kl", type=float, default=0.03, help="no more updates with a rollout beyond this")
 add("--average", type=float, default=0.995, help="decay of the averaged weights that are exported")
@@ -77,7 +77,7 @@ class Learner:
         mx.random.seed(args.seed)
         self.net = Net(args.width, args.layers)
         mx.eval(self.net.parameters())
-        self.optimizer = optim.Adam(args.rate, eps=1e-5)
+        self.optimizer = optim.Adam(args.rate, eps=1e-5, bias_correction=True)
         self.optimizer.init(self.net.trainable_parameters())
         self.average = tree_map(lambda x: mx.array(x), self.net.parameters())
         state = [self.net.state, self.optimizer.state, mx.random.state]
@@ -237,7 +237,7 @@ class Training:
         self.args = args
         self.folder = args.dir
         self.learner = Learner(args)
-        self.state = dict(decisions=0, runs=0, seconds=0.0, updates=0, starts=0)
+        self.state = dict(decisions=0, runs=0, seconds=0.0, updates=0, starts=0, rate=args.rate)
         if (self.folder / "last").exists():
             last = self.folder / "last"
             self.learner.load(last)
@@ -290,7 +290,7 @@ class Training:
             decisions=self.state["decisions"],
             minutes=round(self.state["seconds"] / 60, 2),
             stage="imitate" if self.imitating else "ppo",
-        ) | {k: round(float(v), 5) for k, v in numbers.items()}
+        ) | {k: float(f"{v:.5g}") for k, v in numbers.items()}
         with open(self.folder / "log.jsonl", "a") as file:
             file.write(json.dumps(entry) + "\n")
         shown = " ".join(f"{k} {v:g}" for k, v in entry.items() if k != "stage")
@@ -311,7 +311,7 @@ class Training:
         )
 
     def progress(self):
-        """0 at the start of PPO, 1 when learning rate and entropy have reached their last values."""
+        """0 at the start of PPO, 1 when the entropy weight has reached its last value."""
         done = (self.state["decisions"] - self.args.imitate) / self.args.anneal
         return min(max(done, 0.0), 1.0)
 
@@ -364,7 +364,7 @@ class Training:
                         if update_imitates:
                             rate = args.imitate_rate * (1 - 0.8 * min(state["decisions"] / args.imitate, 1))
                         else:
-                            rate = args.rate + (args.rate_last - args.rate) * done
+                            rate = state["rate"]
                         entropy = args.entropy + (args.entropy_last - args.entropy) * done
                         batch = before.batch(chosen, length, args.batch)
                         numbers.append(learner.update(update_imitates, batch, rate, entropy, spread))
@@ -393,6 +393,11 @@ class Training:
                 names += ["agreement"] * 2 if update_imitates else ["kl", "clipped"]
                 results = dict(zip([*names, "gradient"], mean))
                 results |= dict(updates=len(numbers), explained=before.explained)
+                if not update_imitates:
+                    results["rate"] = state["rate"]
+                    slower, faster = results["kl"] > 1.5 * args.kl, results["kl"] < args.kl / 1.5
+                    change = 1 / 1.25 if slower else 1.25 if faster else 1
+                    state["rate"] = min(max(state["rate"] * change, 2e-5), 1e-3)
             else:
                 results = {}
             if recent:

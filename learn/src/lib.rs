@@ -9,6 +9,7 @@ mod observe;
 mod player;
 mod profile;
 mod random;
+mod search;
 mod vector;
 
 pub use env::{Config, Env, Finished, Outcome};
@@ -19,4 +20,5 @@ pub use observe::{
 };
 pub use player::Player;
 pub use profile::{Profile, Unlocks};
+pub use search::{Search, resample};
 pub use vector::{Rows, Vector};

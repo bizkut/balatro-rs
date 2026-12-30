@@ -1,7 +1,7 @@
 use crate::random::Random;
-use crate::{Config, Net, Player, Profile};
+use crate::{Config, Net, Player, Profile, Search};
 use balatro_engine::{Decision, Engine, View, Weights};
-use balatro_exact::{Options, Phase, Run};
+use balatro_exact::{Action, Options, Phase, Run};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -44,6 +44,7 @@ fn play(who: &Opponent, seed: String, options: Options, number: u64, config: &Co
             number,
         )),
     };
+    let mut search = Search::new(config.search, config.samples, number);
     let (mut moves, mut decisions) = (Vec::new(), 0);
     while !run.won && run.phase != Phase::Over && decisions < config.most_decisions {
         let view = View::new(&run);
@@ -51,7 +52,16 @@ fn play(who: &Opponent, seed: String, options: Options, number: u64, config: &Co
             Some(player) => player.decide(&view),
             None => engine.decide(&view),
         };
-        let Some(decision) = decision else { break };
+        let Some(mut decision) = decision else {
+            break;
+        };
+        let hand = matches!(
+            decision,
+            Decision::Act(Action::Play(_) | Action::Discard(_))
+        );
+        if config.search > 0 && hand {
+            decision = Decision::Act(search.decide(&run).expect("the engine found something"));
+        }
         decisions += u32::from(!matches!(run.phase, Phase::Hand | Phase::CashOut));
         decision.perform(&mut run).expect("a legal move");
         moves.push(decision);

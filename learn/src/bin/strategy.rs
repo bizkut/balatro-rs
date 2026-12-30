@@ -18,6 +18,7 @@ strategy [options]
   --unlocks NAME        all, fresh or random (all)
   --measure N           hands on which builds are measured, as in training (16)
   --samples KEY=N       a sample count of the engine, see balatro-engine
+  --search N            try the engine's plays and discards on N orders of the deck, which takes long (0)
   --alone               do not play the seeds with the engine as well
   --csv FILE            write the result of every run
   --bench N             instead measure N steps of 256 environments that do what the engine says";
@@ -90,6 +91,7 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
                     _ => return Err(format!("no unlocks {value}")),
                 }
             }
+            "--search" => args.config.search = number(&value)?,
             "--measure" => args.config.measure = number(&value)?,
             "--samples" => {
                 let (key, n) = value.split_once('=').ok_or("KEY=N expected")?;

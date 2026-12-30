@@ -22,6 +22,8 @@ pub struct Config {
     pub most_decisions: u32,
     /// Ask the engine what it would do at every decision, which takes time.
     pub teach: bool,
+    /// Orders of the deck on which hands are tried in evaluations, 0 to leave them to the engine.
+    pub search: u64,
 }
 
 impl Default for Config {
@@ -35,6 +37,7 @@ impl Default for Config {
             win_reward: 1.0,
             most_decisions: 1000,
             teach: false,
+            search: 0,
         }
     }
 }
