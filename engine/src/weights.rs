@@ -92,14 +92,14 @@ weights! {
     standard = 1.5,
     /// Money left after a reroll with a weak build.
     keep_weak = 8.0,
-    keep_fair = 18.0,
+    keep_fair = 28.8,
     keep_strong = 26.0,
     /// Strength from which `keep_strong` counts.
     keep_strong_from = 2.0,
     /// Part of the average hand that counts for the strength of a build.
     hand_share = 0.75,
     /// What a dollar of lost interest costs.
-    interest = 1.6,
+    interest = 0.57,
     /// Hands per round that earn dollars.
     paid_hands = 3.0,
     /// A joker that brings its own slot.
@@ -171,6 +171,8 @@ weights! {
     death = 4.0,
     /// Cards of another suit that a deck may have more before suits are not changed any more.
     suit_lead = 3.0,
+    /// Whether a joker is sold to end the Verdant Leaf's debuff.
+    sell_for_leaf = 1.0,
     /// Playing: how sharply the chance to win depends on the points still needed.
     chance_slope = 4.5,
     /// Needed part of the expected points at which the chance to win is one half.

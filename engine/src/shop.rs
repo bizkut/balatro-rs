@@ -227,10 +227,9 @@ impl Engine {
         self.assess(view).log
     }
 
-    fn assess(&mut self, view: &View) -> Build {
-        let (w, state) = (&self.weights, view.state());
+    /// Random hands out of these cards.
+    fn pools(&mut self, state: &RunState, mut cards: Vec<Card>) -> Pools {
         let size = (hand_size(state) + 3).min(MOST_CARDS);
-        let mut cards = view.all_cards().to_vec();
         let mut pools = Pools {
             cards: Vec::with_capacity(size * self.samples.build),
             size: size.min(cards.len()),
@@ -244,6 +243,13 @@ impl Engine {
             pools.shaping.find_shapes(pool, &mut shapes);
             pools.shapes.push(shapes);
         }
+        pools
+    }
+
+    fn assess(&mut self, view: &View) -> Build {
+        let state = view.state();
+        let pools = self.pools(state, view.all_cards().to_vec());
+        let w = &self.weights;
         let now = power(w, state, state.jokers.clone(), &pools, true);
         let real = power(w, state, state.jokers.clone(), &pools, false);
         let hands = f64::from(state.hands_per_round);
@@ -613,9 +619,39 @@ impl Engine {
         }
     }
 
+    /// The joker without which this round is easiest, once the blind is disabled.
+    fn least_joker(&mut self, view: &View) -> Option<usize> {
+        let mut state = view.state().clone();
+        state.blind.disabled = true;
+        let cards = state
+            .hand
+            .iter_mut()
+            .chain(&mut state.deck)
+            .chain(&mut state.discard);
+        cards.for_each(|card| card.debuff = card.perma_debuff);
+        let jokers = std::mem::take(&mut state.jokers);
+        let all: Vec<Card> = state.playing_cards().copied().collect();
+        let pools = self.pools(&state, all);
+        let sold = (0..jokers.len()).filter(|&i| !jokers[i].eternal);
+        let left = |i: usize| {
+            let mut kept = jokers.clone();
+            kept.remove(i);
+            power(&self.weights, &state, kept, &pools, false).log
+        };
+        sold.map(|i| (left(i), i))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, i)| i)
+    }
+
     /// Before the first hand: the best joker order, then consumables for the cards in hand.
     pub(crate) fn prepare_hand(&mut self, view: &View) -> Option<Decision> {
         let state = view.state();
+        if self.weights.sell_for_leaf > 0.0
+            && state.blind.is_active(BlindKind::VerdantLeaf)
+            && let Some(victim) = self.least_joker(view)
+        {
+            return Some(Decision::Act(Action::SellJoker(victim as u8)));
+        }
         let ids: Vec<u32> = state.jokers.iter().map(|j| j.id).collect();
         let ordered = Some((state.round, ids));
         if state.jokers.len() > 1
