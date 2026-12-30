@@ -18,7 +18,9 @@ options
   --hidden N       size of the hidden layer (32)
   --epochs N       (4)
   --rate X         step size (0.002)
-  --decay X        pull towards zero (1e-5)";
+  --decay X        pull towards zero (1e-5)
+  --trust X        learn from later states of the run as judged by the model of a first fit: how much of the
+                   result still counts one blind later, 1 for the result alone (1)";
 
 /// All states of a run and whether it was won.
 struct Record {
@@ -131,6 +133,7 @@ struct Args {
     epochs: usize,
     rate: f32,
     decay: f32,
+    trust: f32,
     files: Vec<String>,
 }
 
@@ -147,6 +150,7 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Args, String> {
         epochs: 4,
         rate: 0.002,
         decay: 1e-5,
+        trust: 1.0,
         files: Vec::new(),
     };
     fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
@@ -169,6 +173,7 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Args, String> {
             "--epochs" => args.epochs = number(&value)?,
             "--rate" => args.rate = number(&value)?,
             "--decay" => args.decay = number(&value)?,
+            "--trust" => args.trust = number(&value)?,
             "--model" => {
                 let bytes = std::fs::read(&value).map_err(|e| format!("{value}: {e}"))?;
                 args.model = Some(Model::from_bytes(&bytes).ok_or(format!("{value}: no model"))?);
@@ -193,7 +198,10 @@ fn play_runs(args: &Args, path: &str) -> std::io::Result<()> {
             let seed = n as u64;
             let mut engine = match model {
                 Some(model) => Engine::new(&Weights::default(), Samples::default(), seed)
-                    .with_model(Arc::new(model.shaken(args.shake as f32, seed))),
+                    .with_model(Arc::new(
+                        // Some runs try more than others.
+                        model.shaken((args.shake * 2.0 * Noise(seed).unit()) as f32, seed),
+                    )),
                 None => Engine::new(&shaken_weights(args.shake, seed), Samples::default(), seed),
             };
             engine.curious = args.curious;
@@ -287,18 +295,48 @@ fn report(model: &Model, set: &[(&Sample, f32)]) {
     }
 }
 
+/// What every state of a run should be judged as: a mix of the result and of the judgement of later states.
+fn targets(record: &Record, teacher: Option<&Model>, trust: f32) -> Vec<f32> {
+    let won = f32::from(u8::from(record.won));
+    let mut targets = vec![won; record.samples.len()];
+    if let Some(teacher) = teacher {
+        for i in (1..targets.len()).rev() {
+            let (this, last) = (&record.samples[i], &record.samples[i - 1]);
+            let judged = 1.0 / (1.0 + (-teacher.judge(this)).exp());
+            let part = trust.powf((this.stage - last.stage).max(0.0));
+            targets[i - 1] = part * targets[i] + (1.0 - part) * judged;
+        }
+    }
+    targets
+}
+
 fn fit(args: &Args) -> std::io::Result<()> {
     let mut records = Vec::new();
     for path in &args.files[2..] {
         records.append(&mut read_records(path)?);
     }
-    let set = |test: bool| -> Vec<(&Sample, f32)> {
-        let runs = records.iter().enumerate();
-        runs.filter(|(n, _)| (n % 10 == 0) == test)
-            .flat_map(|(_, r)| r.samples.iter().map(|s| (s, f32::from(u8::from(r.won)))))
-            .collect()
-    };
-    let (mut train, test) = (set(false), set(true));
+    let mut model = fit_once(args, &records, None);
+    if args.trust < 1.0 {
+        model = fit_once(args, &records, Some(&model));
+    }
+    std::fs::write(&args.files[1], model.to_bytes())
+}
+
+fn fit_once(args: &Args, records: &[Record], teacher: Option<&Model>) -> Model {
+    let wanted: Vec<Vec<f32>> = records
+        .iter()
+        .map(|r| targets(r, teacher, args.trust))
+        .collect();
+    let train = records.iter().zip(&wanted).enumerate();
+    let mut train: Vec<(&Sample, f32)> = train
+        .filter(|(n, _)| n % 10 != 0)
+        .flat_map(|(_, (r, targets))| r.samples.iter().zip(targets.iter().copied()))
+        .collect();
+    let test: Vec<(&Sample, f32)> = records
+        .iter()
+        .step_by(10)
+        .flat_map(|r| r.samples.iter().map(|s| (s, f32::from(u8::from(r.won)))))
+        .collect();
     println!("{} runs, {} states", records.len(), train.len() + test.len());
     let mut model = args
         .model
@@ -360,7 +398,7 @@ fn fit(args: &Args) -> std::io::Result<()> {
         );
     }
     report(&model, &test);
-    std::fs::write(&args.files[1], model.to_bytes())
+    model
 }
 
 fn main() {

@@ -1,7 +1,7 @@
 //! Finds the best play in a set of cards without trying all of them.
 
 use balatro_exact::{
-    BlindKind, Card, Dice, Edition, Enhancement, Joker, JokerKind, Rules, RunState, Score, Scorer,
+    BlindKind, Card, Dice, Edition, Enhancement, Joker, JokerKind, Outcome, Rules, RunState, Score, Scorer,
     Seal, Suit,
 };
 
@@ -331,6 +331,11 @@ impl<'a> Table<'a> {
         dice: &mut impl Dice,
     ) -> Score {
         self.scorer.evaluate_cards(play, held, dice)
+    }
+
+    /// Everything that the last evaluation changed.
+    pub fn outcome(&self) -> &Outcome {
+        self.scorer.outcome()
     }
 
     /// The best of `plays` with these cards, at most 64, while at most `limit` others stay in hand.

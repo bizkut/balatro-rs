@@ -19,6 +19,8 @@ struct Candidate {
     score: f64,
     high: f64,
     dollars: i64,
+    /// Value of what grows, in dollars.
+    growth: f64,
     hand: Hand,
 }
 
@@ -188,7 +190,7 @@ fn keep_sets(view: &View) -> Vec<Cards> {
 /// What a play costs or earns beyond its points: dollars, things that pay when kept in hand, and glass that may
 /// break.
 fn side_value(w: &Weights, view: &View, play: &Candidate) -> f64 {
-    let mut value = play.dollars as f64;
+    let mut value = play.dollars as f64 + play.growth;
     let blue_pays = view.free_consumable_slots() > 0;
     for card in at(view.hand(), view.known() & !play.cards).filter(|c| !c.debuff) {
         if card.enhancement == Enhancement::Gold {
@@ -201,6 +203,18 @@ fn side_value(w: &Weights, view: &View, play: &Candidate) -> f64 {
     let glass =
         at(view.hand(), play.cards).filter(|c| c.enhancement == Enhancement::Glass && !c.debuff);
     value + w.played_glass * glass.count() as f64
+}
+
+/// Value in dollars of everything that the last play evaluated with `table` lets grow.
+fn growth(w: &Weights, view: &View, table: &Table) -> f64 {
+    let after = table.outcome();
+    let mut value = w.gained_card * after.created.len() as f64;
+    for (old, new) in view.state().jokers.iter().zip(&after.jokers) {
+        value += w.gained_mult * (new.mult - old.mult)
+            + w.gained_x_mult * (new.x_mult - old.x_mult)
+            + w.gained_chips * (new.chips - old.chips) / 10.0;
+    }
+    value
 }
 
 /// Draws from the unseen cards.
@@ -288,6 +302,7 @@ impl Engine {
             .map(|cards| {
                 let held = at(hand, known & !cards);
                 let low: Score = table.evaluate(at(hand, cards), held.clone(), &mut Low);
+                let growth = growth(&self.weights, view, &table);
                 let high = if low.luck {
                     table.evaluate(at(hand, cards), held, &mut High).score
                 } else {
@@ -298,6 +313,7 @@ impl Engine {
                     score: low.score,
                     high,
                     dollars: low.dollars,
+                    growth,
                     hand: low.hand,
                 }
             })
@@ -418,6 +434,7 @@ impl Engine {
             } else {
                 0.0
             };
+            let value = value + w.chance_dollar * (play.dollars as f64 + play.growth);
             choices.push(Choice {
                 action: Action::Play(play.cards),
                 value,

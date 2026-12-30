@@ -187,6 +187,16 @@ weights! {
     held_blue_seal = 3.0,
     /// Risk for a Glass Card.
     played_glass = -0.75,
+    /// Mult that a joker gains for good by a play.
+    gained_mult = 0.0,
+    /// The same for X1 mult.
+    gained_x_mult = 0.0,
+    /// The same for 10 chips, also of cards.
+    gained_chips = 0.0,
+    /// A consumable that a play creates.
+    gained_card = 0.0,
+    /// Chance to win a blind that is given up for a dollar.
+    chance_dollar = 0.0,
 }
 
 fn table<K: Copy + PartialEq, const N: usize>(
