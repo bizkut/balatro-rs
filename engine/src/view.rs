@@ -1,6 +1,6 @@
 use balatro_exact::{
-    Action, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer, PackOffer, PackSet, Phase,
-    Run, RunState, Slot, VoucherOffer,
+    Action, BlindKind, BlindState, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer, PackOffer, PackSet, Phase,
+    Run, RunState, Slot, Tag, VoucherOffer,
 };
 
 /// What a player sees of a run, and everything the engine gets. It has no seed, no random number streams, no order
@@ -19,6 +19,11 @@ pub struct View {
     packs: Vec<PackOffer>,
     pack: Vec<Offer>,
     boss_chips: f64,
+    blind_chips: f64,
+    next: Slot,
+    blinds: [BlindKind; 3],
+    skip_tags: [Option<Tag>; 2],
+    tags: Vec<Tag>,
     ectoplasm_cost: i32,
     open_hand: bool,
     usable: Vec<bool>,
@@ -120,6 +125,17 @@ impl View {
                 Vec::new()
             },
             pack: pack.to_vec(),
+            blind_chips: run.blind_chips(),
+            next: Slot::ALL
+                .into_iter()
+                .find(|&slot| {
+                    let state = run.blinds.states[slot as usize];
+                    !matches!(state, BlindState::Defeated | BlindState::Skipped)
+                })
+                .unwrap_or(Slot::Boss),
+            blinds: run.blinds.kinds,
+            skip_tags: [Slot::Small, Slot::Big].map(|slot| run.skip_tag(slot)),
+            tags: run.tags.clone(),
             boss_chips: run.blind_chips() * boss.mult.max(2.0),
             ectoplasm_cost: run.ectoplasm_cost(),
             open_hand: match &run.pack {
@@ -197,6 +213,32 @@ impl View {
     /// Chips that the boss of this ante needs, counting small ones like The Needle as normal.
     pub fn boss_chips(&self) -> f64 {
         self.boss_chips
+    }
+
+    /// Chips that a blind with multiplier 1 needs in this ante.
+    pub fn blind_chips(&self) -> f64 {
+        self.blind_chips
+    }
+
+    /// The blind that is played now or comes next. The game shows the blinds of an ante from its first shop on.
+    pub fn next_blind(&self) -> Slot {
+        self.next
+    }
+
+    /// The blinds of this ante, indexed by `Slot as usize`.
+    pub fn blinds(&self) -> &[BlindKind; 3] {
+        &self.blinds
+    }
+
+    /// The tags for skipping the small and the big blind of this ante. The hand of an Orbital Tag is known once the
+    /// blind can be selected.
+    pub fn skip_tags(&self) -> &[Option<Tag>; 2] {
+        &self.skip_tags
+    }
+
+    /// Tags that wait for their moment.
+    pub fn tags(&self) -> &[Tag] {
+        &self.tags
     }
 
     /// Hand size that the next Ectoplasm takes.

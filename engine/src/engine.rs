@@ -1,6 +1,7 @@
 use crate::random::Random;
-use crate::{View, Weights};
-use balatro_exact::{Action, ConsumableKind, Phase, Run};
+use crate::{Model, Sample, View, Weights};
+use balatro_exact::{Action, ConsumableKind, Dice, Phase, Run, Slot};
+use std::sync::Arc;
 
 /// How often things are sampled: more is slower but less noisy.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -113,6 +114,11 @@ pub struct Engine {
     pub(crate) weights: Weights,
     pub(crate) samples: Samples,
     pub(crate) random: Random,
+    pub(crate) model: Option<Arc<Model>>,
+    /// Judged states, when somebody wants them.
+    pub(crate) record: Option<Vec<Sample>>,
+    /// Chance to skip a blind just to see what happens.
+    pub curious: f64,
     pub memory: Memory,
 }
 
@@ -123,15 +129,42 @@ impl Engine {
             weights: weights.clone(),
             samples,
             random: Random::new(seed),
+            model: None,
+            record: None,
+            curious: 0.0,
             memory: Memory::default(),
         }
     }
 
+    /// Lets a model decide everything between two rounds.
+    pub fn with_model(mut self, model: Arc<Model>) -> Self {
+        self.model = Some(model);
+        self
+    }
+
     /// Decides what to do next; `None` when there is nothing left to do.
     pub fn decide(&mut self, view: &View) -> Option<Decision> {
+        let decision = self.choose(view);
+        if let Some(Decision::Act(action)) = decision {
+            self.note(view, action);
+        }
+        decision
+    }
+
+    fn choose_blind(&mut self, view: &View) -> Action {
+        if self.curious > 0.0 && view.next_blind() != Slot::Boss {
+            let curious = self.random.roll("") < self.curious;
+            if curious {
+                return Action::SkipBlind;
+            }
+        }
+        self.judge_blind(view).unwrap_or(Action::SelectBlind)
+    }
+
+    fn choose(&mut self, view: &View) -> Option<Decision> {
         let act = |action| Some(Decision::Act(action));
         match view.phase() {
-            Phase::Blind => act(Action::SelectBlind),
+            Phase::Blind => act(self.choose_blind(view)),
             Phase::Hand => {
                 let prepared = self.prepare_hand(view);
                 prepared.or_else(|| self.decide_hand(view).map(Decision::Act))

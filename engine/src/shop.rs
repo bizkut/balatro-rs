@@ -208,12 +208,12 @@ fn real_cost(w: &Weights, state: &RunState, cost: i32) -> f64 {
 }
 
 /// Whether it changes cards that have to be chosen.
-fn has_targets(kind: ConsumableKind) -> bool {
+pub(crate) fn has_targets(kind: ConsumableKind) -> bool {
     kind.targets().1 > 0
 }
 
 /// Whether it does something to the whole hand.
-fn takes_hand(kind: ConsumableKind) -> bool {
+pub(crate) fn takes_hand(kind: ConsumableKind) -> bool {
     use ConsumableKind::*;
     matches!(
         kind,
@@ -476,6 +476,9 @@ impl Engine {
         if let Some(action) = self.use_owned(view, false) {
             return action;
         }
+        if let Some(action) = self.judge_shop(view) {
+            return action;
+        }
 
         let build = self.assess(view);
         let (w, state) = (&self.weights, view.state());
@@ -568,6 +571,9 @@ impl Engine {
                     return Action::Take(i as u8);
                 }
             }
+        }
+        if let Some(action) = self.judge_pack(view) {
+            return action;
         }
         let build = self.assess(view);
         let w = &self.weights;

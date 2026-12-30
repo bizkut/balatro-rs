@@ -171,6 +171,8 @@ weights! {
     death = 4.0,
     /// Cards of another suit that a deck may have more before suits are not changed any more.
     suit_lead = 3.0,
+    /// With a model: how much the logarithm of the odds must improve for a purchase.
+    margin = 0.0,
     /// Whether a joker is sold to end the Verdant Leaf's debuff.
     sell_for_leaf = 1.0,
     /// Playing: how sharply the chance to win depends on the points still needed.

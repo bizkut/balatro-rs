@@ -1,7 +1,8 @@
 //! Plays many complete runs and reports how well the engine does, or whether other weights do better.
 
-use balatro_engine::{End, Engine, Samples, Weights, play};
+use balatro_engine::{End, Engine, Model, Samples, Weights, play};
 use balatro_exact::{BackKind, Options, Run};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,8 @@ tune [options]
   --samples KEY=N       a sample count: build, outlook, draw, order, hidden, hidden_plays, luck, plays, plays_filled
   --vs KEY=VALUE        play every run a second time with this weight changed as well, and compare
   --vs-samples KEY=N    the same with a sample count
+  --model FILE          a model made by `learn` decides between the rounds; `none` for the rules
+  --vs-model FILE       play every run a second time with this model
   --csv FILE            write the result of every run
   --weights             list the weights and stop";
 
@@ -25,9 +28,20 @@ tune [options]
 struct Setup {
     weights: Weights,
     samples: Samples,
+    model: Option<Arc<Model>>,
 }
 
 impl Setup {
+    fn set_model(&mut self, path: &str) -> Result<(), String> {
+        self.model = None;
+        if path != "none" {
+            let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+            let model = Model::from_bytes(&bytes).ok_or(format!("{path} is no model"))?;
+            self.model = Some(Arc::new(model));
+        }
+        Ok(())
+    }
+
     fn set_weight(&mut self, text: &str) -> Result<(), String> {
         let (key, value) = pair(text)?;
         self.weights.set(key, value).map_err(|e| e.to_string())
@@ -79,6 +93,7 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
     let mut base = Setup {
         weights: Weights::default(),
         samples: Samples::default(),
+        model: None,
     };
     let mut changes = Vec::new();
     while let Some(name) = list.next() {
@@ -103,7 +118,8 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
             "--stake" => args.options.stake = number(&value)?,
             "--set" => base.set_weight(&value)?,
             "--samples" => base.set_samples(&value)?,
-            "--vs" | "--vs-samples" => changes.push((name, value)),
+            "--model" => base.set_model(&value)?,
+            "--vs" | "--vs-samples" | "--vs-model" => changes.push((name, value)),
             "--csv" => args.csv = Some(value),
             _ => return Err(format!("unknown option {name}")),
         }
@@ -119,6 +135,7 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
         for (name, value) in changes {
             match name.as_str() {
                 "--vs" => other.set_weight(&value)?,
+                "--vs-model" => other.set_model(&value)?,
                 _ => other.set_samples(&value)?,
             }
         }
@@ -149,6 +166,9 @@ fn play_all(args: &Args) -> Vec<Vec<Played>> {
             let start = Instant::now();
             let mut run = Run::new(&format!("{}{number}", args.prefix), &args.options);
             let mut engine = Engine::new(&setup.weights, setup.samples, number as u64);
+            if let Some(model) = &setup.model {
+                engine = engine.with_model(model.clone());
+            }
             let end = play(&mut run, &mut engine);
             let time = start.elapsed();
             done.push((job, Played { end, time }));

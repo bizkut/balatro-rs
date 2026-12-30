@@ -3,15 +3,18 @@
 
 mod engine;
 mod hands;
+mod judge;
 mod play;
 mod random;
 mod shapes;
 mod shop;
 mod sort;
+mod value;
 mod view;
 mod weights;
 
 pub use engine::{Decision, Engine, Memory, Samples};
 pub use play::{End, play, play_with};
+pub use value::{FEATURES, Features, Model, Sample};
 pub use view::View;
 pub use weights::{UnknownWeight, Weights};
