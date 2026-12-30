@@ -106,6 +106,8 @@ pub struct Memory {
     pub outlook_for: Option<(u32, usize)>,
     /// Average best score of a fresh hand, without and with one discard.
     pub outlook: (f64, f64),
+    /// Best scores of fresh hands without, with one and with two discards.
+    pub futures: [Vec<f64>; 3],
 }
 
 /// Plays one run; every run needs a new engine.

@@ -338,6 +338,17 @@ impl<'a> Table<'a> {
         self.scorer.outcome()
     }
 
+    /// Scores a play out of these cards while at most `limit` others stay in hand.
+    pub fn score(&mut self, play: Play, cards: &[Card], limit: usize, dice: &mut impl Dice) -> Score {
+        let bits = play.bits();
+        let held = cards.iter().zip(0..).filter(|(_, i)| bits >> i & 1 == 0);
+        self.scorer.evaluate_cards(
+            play.positions().iter().map(|&i| &cards[usize::from(i)]),
+            held.take(limit).map(|(card, _)| card),
+            dice,
+        )
+    }
+
     /// The best of `plays` with these cards, at most 64, while at most `limit` others stay in hand.
     pub fn best_of(
         &mut self,
@@ -348,13 +359,7 @@ impl<'a> Table<'a> {
     ) -> Option<Best> {
         let mut best: Option<Best> = None;
         for &play in plays {
-            let bits = play.bits();
-            let held = cards.iter().zip(0..).filter(|(_, i)| bits >> i & 1 == 0);
-            let score = self.scorer.evaluate_cards(
-                play.positions().iter().map(|&i| &cards[usize::from(i)]),
-                held.take(limit).map(|(card, _)| card),
-                dice,
-            );
+            let score = self.score(play, cards, limit, dice);
             if best.as_ref().is_none_or(|b| score.score > b.score.score) {
                 best = Some(Best { score, play });
             }

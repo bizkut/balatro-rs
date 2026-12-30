@@ -179,6 +179,10 @@ weights! {
     chance_slope = 4.5,
     /// Needed part of the expected points at which the chance to win is one half.
     chance_center = 0.9,
+    /// Whether the state after every play and discard is known exactly when the next hand is judged.
+    foresight = 0.0,
+    /// Part of the chance to win that comes from sampled sums of future hands instead of their average.
+    sampled_future = 0.0,
     /// Part of the gain from discards beyond the first one per hand.
     more_discards = 0.4,
     /// A Gold Card that stays in hand.

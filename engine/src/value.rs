@@ -9,7 +9,7 @@ use crate::random::Random;
 use crate::shapes::{Play, Shaping, Table};
 use crate::weights::{Growth, Weights, growth};
 use balatro_exact::{
-    Blind, BlindKind, Card, ConsumableKind, Debuff, Edition, Enhancement, Hand, Joker, JokerKind,
+    Blind, BlindKind, Card, ConsumableKind, Debuff, Edition, Enhancement, Hand, High, Joker, JokerKind,
     PackKind, PackSet, Rules, RunState, Seal, Slot, Tag, TagKind, VoucherKind,
 };
 
@@ -150,6 +150,29 @@ fn size_of(state: &RunState) -> usize {
     state.hand_size.max(1) as usize
 }
 
+/// Drops plays that will hardly be the best one after another purchase: keeps the best ones and the best of every
+/// hand type.
+fn keep_promising(table: &mut Table, plays: &mut Vec<Play>, pool: &[Card], held: usize) {
+    const BEST: usize = 4;
+    let mut scored: Vec<(f64, Hand, Play)> = plays
+        .iter()
+        .map(|&play| {
+            let score = table.score(play, pool, held, &mut High);
+            (score.score, score.hand, play)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut seen = 0u16;
+    plays.clear();
+    for (i, (_, hand, play)) in scored.into_iter().enumerate() {
+        let bit = 1 << hand as u16;
+        if i < BEST || seen & bit == 0 {
+            plays.push(play);
+        }
+        seen |= bit;
+    }
+}
+
 impl Sight {
     pub fn new(view: &View) -> Sight {
         let state = view.state();
@@ -158,13 +181,16 @@ impl Sight {
         let stride = (size + EXTRA + SPARE).min(cards.len()).min(60);
         let mut random = Random::new(0x5EED);
         let shaping = Shaping::new(state);
+        let mut table = Table::new(state);
         let mut pools = Vec::with_capacity(stride * HANDS);
         let mut shapes = Vec::with_capacity(HANDS);
         for _ in 0..HANDS {
             let pool = random.pick(&mut cards, stride);
             pools.extend_from_slice(pool);
             let mut found = Vec::with_capacity(24);
-            shaping.find_shapes(&pool[..(size + EXTRA).min(stride)], &mut found);
+            let pool = &pool[..(size + EXTRA).min(stride)];
+            shaping.find_shapes(pool, &mut found);
+            keep_promising(&mut table, &mut found, pool, size.saturating_sub(5));
             shapes.push(found);
         }
         let blinds = *view.blinds();

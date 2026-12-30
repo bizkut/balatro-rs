@@ -1,11 +1,12 @@
 //! Plays runs and writes one line of CSV for every blind that was played, to find out why runs are lost.
 
-use balatro_engine::{Decision, Engine, Samples, View, Weights, play_with};
+use balatro_engine::{Decision, Engine, Model, Samples, View, Weights, play_with};
 use balatro_exact::{Action, BlindKind, Hand, Options, Phase, Run};
 use std::io::Write;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const HELP: &str = "study FILE RUNS FIRST PREFIX THREADS [WEIGHT=VALUE ...]";
+const HELP: &str = "study FILE RUNS FIRST PREFIX THREADS [model=FILE] [WEIGHT=VALUE ...]";
 
 /// What is known when a blind starts.
 struct Start {
@@ -61,10 +62,19 @@ fn start(run: &Run, power: f64) -> Start {
     }
 }
 
-fn study(number: usize, prefix: &str, weights: &Weights, samples: Samples) -> String {
+fn study(
+    number: usize,
+    prefix: &str,
+    weights: &Weights,
+    samples: Samples,
+    model: Option<&Arc<Model>>,
+) -> String {
     let seed = format!("{prefix}{number}");
     let mut run = Run::new(&seed, &Options::default());
     let mut engine = Engine::new(weights, samples, number as u64);
+    if let Some(model) = model {
+        engine = engine.with_model(model.clone());
+    }
     let mut meter = Engine::new(weights, samples, 7);
     let mut now: Option<Start> = None;
     let mut lines: Vec<String> = Vec::new();
@@ -135,8 +145,14 @@ fn main() {
     let number = |text: &String| text.parse::<usize>().expect("a number");
     let (runs, first, threads) = (number(runs), number(first), number(threads));
     let mut weights = Weights::default();
+    let mut model = None;
     for change in rest {
         let (key, value) = change.split_once('=').expect("WEIGHT=VALUE");
+        if key == "model" {
+            let bytes = std::fs::read(value).expect("the model can be read");
+            model = Some(Arc::new(Model::from_bytes(&bytes).expect("a model")));
+            continue;
+        }
         let value = value.parse().expect("a number");
         weights.set(key, value).expect("a weight");
     }
@@ -149,7 +165,7 @@ fn main() {
                 if n >= runs {
                     return done;
                 }
-                done.push((n, study(first + n, prefix, &weights, Samples::default())));
+                done.push((n, study(first + n, prefix, &weights, Samples::default(), model.as_ref())));
             }
         };
         let threads: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
