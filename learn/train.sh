@@ -83,7 +83,8 @@ log)
     ;;
 evaluate)
     build
-    nice -n 19 "$CARGO_TARGET_DIR/release/strategy" --net "$dir/last/net.bin" \
+    hands=$(grep -q '"hands": true' "$dir/settings.json" && echo --hands || true)
+    nice -n 19 "$CARGO_TARGET_DIR/release/strategy" --net "$dir/last/net.bin" $hands \
         --measure "$(sed -n 's/.*"measure": \([0-9]*\).*/\1/p' "$dir/settings.json")" "$@"
     ;;
 *)
