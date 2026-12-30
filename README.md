@@ -14,6 +14,8 @@ A toolbox of Rust crates for [Balatro](https://www.playbalatro.com/)
 | Crate                                 | What it does                                                                                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`core`](core) (package `balatro-rs`) | The rules engine: scoring, playing/discarding, blinds, shop, jokers/tarots/planets. Exposes an exhaustive move generator, meant as a base for simulation and reinforcement learning. |
+| [`exact`](exact) (package `balatro-exact`) | Complete runs of Balatro 1.0.1o with every joker, deck, stake, tag and boss, checked state by state against the real game. Separate from `core`. |
+| [`engine`](engine) (package `balatro-engine`) | A rule-based player on top of `exact`, and a tuner that compares its settings over thousands of runs. |
 | [`balatro-types`](balatro-types)      | Neutral vocabulary shared by everything, pure data, no behavior. `Card`, `Jokers`, `Tarot`, `Voucher`, etc.                                                                          |
 | [`balatro-jkr`](balatro-jkr)          | Codec for Balatro's `.jkr` save-file container format.                                                                                                                               |
 | [`balatro-profile`](balatro-profile)  | Reads real save/profile files into typed structs (using `balatro-jkr` + `balatro-types`).                                                                                            |
@@ -65,9 +67,7 @@ variable-length iterator.
 - [x] buying/selling/using jokers, tarots, planets and spectrals
 - [x] card enhancements, editions, and seals in effect
 - [x] boss blinds, vouchers
-- [x] 74/150 jokers implemented so far in the original `core` crate
-- [x] all 150 jokers and complete runs of Balatro 1.0.1o, checked against the real game, in [`exact`](exact/README.md)
-- [x] a rule-based player and a tuner for it in [`engine`](engine/README.md)
+- [x] 74/150 jokers implemented so far (all 150 are in [`exact`](exact))
 
 The following are missing and may or may not be added:
 
