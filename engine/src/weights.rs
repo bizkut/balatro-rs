@@ -71,6 +71,10 @@ weights! {
     fair_from = 1.0,
     /// Strength from which a build is strong.
     strong_from = 3.0,
+    /// How much more a stronger build is worth with every ante, as a part of its worth in ante 1.
+    log_ante = 0.6,
+    /// Value of any joker that multiplies mult, now or once it has grown.
+    x_mult = 0.0,
     /// Share of the income of money jokers that counts.
     income = 0.6,
     /// For how many rounds it counts.

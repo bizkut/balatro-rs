@@ -36,6 +36,8 @@ struct Power {
 struct Build {
     pools: Pools,
     now: Power,
+    /// Average log of the best score as things are now.
+    log: f64,
     /// How many times over an average round would beat the next boss.
     strength: f64,
     /// Dollars that multiplying the score by e is worth.
@@ -127,10 +129,58 @@ fn rounds_left(state: &RunState) -> f64 {
     f64::from(((WIN_ANTE - state.ante) * 3 + 2).clamp(2, 9))
 }
 
+/// Jokers that multiply mult.
+fn multiplies(kind: JokerKind) -> bool {
+    use JokerKind::*;
+    matches!(
+        kind,
+        JokerStencil
+            | LoyaltyCard
+            | SteelJoker
+            | Blackboard
+            | Constellation
+            | Cavendish
+            | CardSharp
+            | Madness
+            | Vampire
+            | Hologram
+            | Baron
+            | Obelisk
+            | Photograph
+            | LuckyCat
+            | BaseballCard
+            | AncientJoker
+            | Ramen
+            | Campfire
+            | Acrobat
+            | Throwback
+            | Bloodstone
+            | GlassJoker
+            | FlowerPot
+            | TheIdol
+            | SeeingDouble
+            | HitTheRoad
+            | TheDuo
+            | TheTrio
+            | TheFamily
+            | TheOrder
+            | TheTribe
+            | DriversLicense
+            | Caino
+            | Triboulet
+            | Yorick
+            | Blueprint
+            | Brainstorm
+    )
+}
+
 /// What a joker is worth beyond its score.
 fn side_value(w: &Weights, state: &RunState, joker: &Joker) -> f64 {
     let kind = joker.kind as usize;
     let mut value = w.flat[kind] + w.joker_income[kind] * paid_rounds(w, state) * w.income;
+    if multiplies(joker.kind) || joker.edition == Edition::Polychrome {
+        value += w.x_mult;
+    }
     if joker.edition == Edition::Negative {
         value += w.negative;
     }
@@ -172,6 +222,11 @@ fn takes_hand(kind: ConsumableKind) -> bool {
 }
 
 impl Engine {
+    /// Average logarithm of the best score of a fresh hand with the current build.
+    pub fn power(&mut self, view: &View) -> f64 {
+        self.assess(view).log
+    }
+
     fn assess(&mut self, view: &View) -> Build {
         let (w, state) = (&self.weights, view.state());
         let size = (hand_size(state) + 3).min(MOST_CARDS);
@@ -202,9 +257,11 @@ impl Engine {
         } else {
             w.strong
         };
+        let per_log = per_log * (1.0 + w.log_ante * f64::from(state.ante - 1).max(0.0));
         Build {
             pools,
             now,
+            log: real.log,
             strength,
             per_log,
         }

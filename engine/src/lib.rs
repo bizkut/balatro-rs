@@ -12,6 +12,6 @@ mod view;
 mod weights;
 
 pub use engine::{Decision, Engine, Memory, Samples};
-pub use play::{End, play};
+pub use play::{End, play, play_with};
 pub use view::View;
 pub use weights::{UnknownWeight, Weights};
