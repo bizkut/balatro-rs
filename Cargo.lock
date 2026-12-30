@@ -109,6 +109,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "balatro-exact"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "serde_json",
+]
+
+[[package]]
 name = "balatro-jkr"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,14 @@
+[package]
+name = "balatro-exact"
+version = "0.1.0"
+edition = "2024"
+description = "Fast simulator core that reproduces Balatro 1.0.1o exactly: run state and scoring of played hands"
+license = "MIT"
+
+[dev-dependencies]
+criterion = "0.3"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[[bench]]
+name = "score"
+harness = false
