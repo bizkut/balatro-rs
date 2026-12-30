@@ -262,7 +262,7 @@ fn repeats_itself_with_any_number_of_threads() {
     );
 }
 
-/// The rewards of whole runs with the engine's strategy, which never skips blinds.
+/// The rewards of whole runs with the engine's strategy.
 #[test]
 fn rewards_are_the_blinds_that_were_beaten() {
     let mut losses = 0;
@@ -275,14 +275,13 @@ fn rewards_are_the_blinds_that_were_beaten() {
         let (mut total, mut blind, mut beaten, mut runs) = (0.0, 0, 0, 0);
         while runs < 3 {
             let run = env.run();
-            if run.phase == Phase::Blind {
-                let next = (run.state.ante - 1) * 3 + run.blinds.next as i32 + 1;
-                if next != blind {
-                    beaten = beaten.max(blind); // or it would not be over
-                    blind = next;
-                }
+            let advice = env.advice().expect("the engine was asked");
+            if env.observation().actions[advice] == Some(Action::SelectBlind) {
+                // The last one was beaten, or the run would be over.
+                beaten = beaten.max(blind);
+                blind = (run.state.ante - 1) * 3 + run.blinds.next as i32 + 1;
             }
-            let outcome = env.step(env.advice().expect("the engine was asked"));
+            let outcome = env.step(advice);
             total += outcome.reward;
             if let Some(end) = outcome.finished {
                 let expected = if end.won {
