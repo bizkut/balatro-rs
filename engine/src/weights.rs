@@ -188,13 +188,13 @@ weights! {
     /// Risk for a Glass Card.
     played_glass = -0.75,
     /// Mult that a joker gains for good by a play.
-    gained_mult = 0.0,
+    gained_mult = 0.5,
     /// The same for X1 mult.
-    gained_x_mult = 0.0,
+    gained_x_mult = 12.0,
     /// The same for 10 chips, also of cards.
-    gained_chips = 0.0,
+    gained_chips = 0.4,
     /// A consumable that a play creates.
-    gained_card = 0.0,
+    gained_card = 2.0,
     /// Chance to win a blind that is given up for a dollar.
     chance_dollar = 0.0,
 }

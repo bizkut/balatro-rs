@@ -95,6 +95,10 @@ impl Vector {
         }
     }
 
+    pub fn set_threads(&mut self, threads: usize) {
+        self.threads = threads.max(1);
+    }
+
     pub fn len(&self) -> usize {
         self.envs.len()
     }

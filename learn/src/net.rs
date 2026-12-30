@@ -3,7 +3,7 @@
 use crate::observe::{ACTIONS, GLOBAL_FEATURES, KINDS, Observation, TOKEN_FEATURES, TOKENS};
 use std::io::{Error, ErrorKind, Read, Result};
 
-const MAGIC: &[u8; 8] = b"BALLRN01";
+const MAGIC: &[u8; 8] = b"BALLRN02";
 
 /// `y = x W + b`.
 #[derive(Clone, Debug)]
@@ -95,11 +95,19 @@ pub struct Output {
     pub logits: [f32; ACTIONS],
     /// Expected reward until the end of the run.
     pub value: f32,
+    /// Chance to win the run.
+    pub win: f32,
 }
 
 /// A trained network.
 #[derive(Clone, Debug)]
 pub struct Net {
+    /// Whether it was trained to choose plays and discards as well.
+    pub hands: bool,
+    /// Whether it needs the win chances of the engine's model.
+    pub judged: bool,
+    /// Hands on which builds were measured in training.
+    pub measure: usize,
     width: usize,
     heads: usize,
     kinds: Vec<f32>,
@@ -173,8 +181,10 @@ impl Net {
         let [width, layers, heads, forward, hidden] = [(); 5].map(|()| file.number());
         let (width, layers, heads) = (width?, layers?, heads?);
         let (forward, hidden) = (forward?, hidden?);
+        let (hands, measure) = (file.number()?, file.number()?);
+        let judged = file.number()? != 0;
         let small = |n: usize| (1..=4096).contains(&n);
-        if ![width, layers, heads, forward, hidden]
+        if ![width, layers, heads, forward, hidden, measure]
             .into_iter()
             .all(small)
             || width % heads != 0
@@ -182,6 +192,9 @@ impl Net {
             return Err(wrong("sizes that make no sense"));
         }
         let net = Net {
+            hands: hands != 0,
+            judged,
+            measure,
             width,
             heads,
             kinds: file.floats(KINDS * width)?,
@@ -201,7 +214,7 @@ impl Net {
             last: file.norm(width)?,
             of_token: file.pair(width, width, 2)?,
             of_none: file.pair(width, width, ACTIONS - 2 * TOKENS)?,
-            value: file.pair(width, width, 1)?,
+            value: file.pair(width, width, 2)?,
         };
         if file.0.read(&mut [0])? != 0 {
             return Err(wrong("more numbers than expected"));
@@ -277,15 +290,17 @@ impl Net {
         let mut output = Output {
             logits: [0.0; ACTIONS],
             value: 0.0,
+            win: 0.0,
         };
         let (of_tokens, of_none) = output.logits.split_at_mut(2 * TOKENS);
         for (i, row) in rows.chunks_exact(d).enumerate() {
             self.last.apply(row, &mut normed);
             if i == 0 {
                 self.of_none.apply(&normed, of_none);
-                let mut value = [0.0];
-                self.value.apply(&normed, &mut value);
-                output.value = value[0];
+                let mut both = [0.0; 2];
+                self.value.apply(&normed, &mut both);
+                output.value = both[0];
+                output.win = 1.0 / (1.0 + (-both[1]).exp());
             } else {
                 self.of_token
                     .apply(&normed, &mut of_tokens[2 * (i - 1)..][..2]);

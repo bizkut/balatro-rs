@@ -22,6 +22,8 @@ class Settings(c.Structure):
         ("hands", c.c_uint32),
         ("blind_reward", c.c_float),
         ("win_reward", c.c_float),
+        ("judged", c.c_uint32),
+        ("model", c.c_char_p),
     ]
 
 
@@ -36,8 +38,11 @@ def settings(
     blind_reward=0.02,
     win_reward=1.0,
     most_decisions=1000,
+    model=None,
+    judged=False,
 ):
-    """`samples`: draw, outlook, order, plays, plays_filled and luck of the engine in a hand, 0 for the usual."""
+    """`samples`: draw, outlook, order, plays, plays_filled and luck of the engine in a hand, 0 for the usual. `model`: file with
+    which the engine judges win chances; `judged`: whether the network sees them."""
     return Settings(
         DECKS.index(deck),
         stake,
@@ -49,6 +54,8 @@ def settings(
         int(hands),
         blind_reward,
         win_reward,
+        int(judged),
+        str(model).encode() if model else None,
     )
 
 
@@ -70,6 +77,7 @@ def _load():
     lib.learn_new.argtypes = [c.c_void_p, c.c_uint32, c.c_uint32, c.c_uint64, c.c_void_p]
     lib.learn_free.argtypes = [c.c_void_p]
     lib.learn_teach.argtypes = [c.c_void_p, c.c_uint32, c.c_void_p]
+    lib.learn_threads.argtypes = [c.c_void_p, c.c_uint32]
     lib.learn_step.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
     lib.learn_evaluate.argtypes = [
         c.c_char_p,
@@ -80,7 +88,7 @@ def _load():
         c.c_void_p,
         c.c_void_p,
     ]
-    lib.learn_infer.argtypes = [c.c_char_p, c.c_uint32] + [c.c_void_p] * 6
+    lib.learn_infer.argtypes = [c.c_char_p, c.c_uint32] + [c.c_void_p] * 7
     return lib
 
 
@@ -114,9 +122,14 @@ class Environments:
         own = [self.advice, self.rewards, self.ends, self.finals]
         self.arrays = Arrays(*(a.ctypes.data for a in [*self.seen.values(), *own]))
         self.pointer = LIB.learn_new(c.byref(options), count, threads, seed, c.byref(self.arrays))
+        if not self.pointer:
+            raise OSError("cannot read the model of the engine")
 
     def teach(self, on):
         LIB.learn_teach(self.pointer, int(on), c.byref(self.arrays))
+
+    def set_threads(self, count):
+        LIB.learn_threads(self.pointer, count)
 
     def step(self, actions):
         actions = np.ascontiguousarray(actions, np.int32)
@@ -139,12 +152,12 @@ def evaluate(path, prefix, first, count, threads, options):
 
 
 def infer(path, seen):
-    """What the network in Rust says."""
+    """What the network in Rust says: logits, values and chances to win."""
     n = len(seen["counts"])
-    logits, values = np.zeros((n, ACTIONS), np.float32), np.zeros(n, np.float32)
+    logits = np.zeros((n, ACTIONS), np.float32)
+    values, wins = np.zeros(n, np.float32), np.zeros(n, np.float32)
     given = [np.ascontiguousarray(seen[k]) for k in ("tokens", "kinds", "counts", "globals")]
-    if LIB.learn_infer(
-        str(path).encode(), n, *(a.ctypes.data for a in given), logits.ctypes.data, values.ctypes.data
-    ):
+    results = (logits, values, wins)
+    if LIB.learn_infer(str(path).encode(), n, *(a.ctypes.data for a in (*given, *results))):
         raise OSError(f"cannot read {path}")
-    return logits, values
+    return results

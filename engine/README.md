@@ -1,35 +1,68 @@
 # balatro-engine
 
-The engine of the Balatro agent (`Balatro/agent/engine/*.lua`), which plays without AI, for `balatro-exact`. It makes
-the same decisions with the same formulas and sample counts, but plays a run in about 30 ms instead of 20 to 50 seconds,
-so that its weights can be measured over thousands of runs.
+Plays Balatro without a language model, on top of `balatro-exact`. It began as a copy of the engine of the Balatro agent
+(`Balatro/agent/engine/*.lua`) and has become much stronger than it: a small fitted model decides everything between two
+rounds, and rules with the exact scorer play the hands.
 
 ## Contents
 
 - `Engine::decide(&View) -> Option<Decision>`: the next move. An engine remembers a few things about its run, so every run
   needs a new one.
+- `Engine::with_model(Model::standard())`: lets the model decide about blinds, shops and packs. Without a model the rules
+  of the first engine do.
+- `Engine::judge_actions(&View) -> Vec<Judged>`: every action between two rounds with its judged chance to win.
+- `Engine::consider_hand(&View, all) -> Vec<Choice>`: the plays and discards worth considering, best first.
 - `View::new(&Run)`: what a player sees. The engine gets nothing else.
-- `Weights`: all tunable numbers, with the names of the table `W` in `shop.lua`.
-- `Samples`: how often draws and hands are sampled, speed against quality.
+- `Weights`: all tunable numbers of the rules, most with the names of the table `W` in `shop.lua`.
+- `Samples`: how often draws and hands are sampled, speed against quality. `discards` adds more discards to those
+  considered, `search` tries every choice on that many orders of the deck, which takes some 10 times as long.
 - `play(&mut Run, &mut Engine) -> End`: a complete run.
 
-## Measuring weights
+## The model
+
+`src/value.rs` describes the run as it would be after an action in about 700 numbers: how the scores of 24 sampled hands,
+measured with the exact scorer, compare with what the next blind, the boss and the last ante need; money; jokers and how
+far they have grown; vouchers, tags, consumables, hand levels and the deck; and a pack or new cards that are about to be
+opened. The model is linear in them, with weights that change over the run, and gives the logarithm of the odds to win.
+The engine takes the action with the best odds.
+
+The weights are in `src/model.bin` and were fitted to nothing but the results of runs that the engine played itself:
 
 ```bash
-cargo run --release -p balatro-engine -- --runs 2000 --set weak=45 --set flat.j_egg=3
-cargo run --release -p balatro-engine -- --runs 2000 --vs weak=45
+learn=target/release/learn
+$learn play d0.bin --runs 30000 --first 10001 --shake 6 --curious 0.05                    # the rules
+$learn fit m0.bin d0.bin --hidden 0
+$learn play d1.bin --runs 30000 --first 50001 --model m0.bin --shake 0.25 --curious 0.02  # the first model
+$learn fit m1.bin d0.bin d1.bin --hidden 0 --decay 1e-2 --epochs 3 --trust 0.85
+```
+
+`--shake` gives every run random tastes, so that the data tell what else could have been done; `--curious` skips blinds
+at random. With `--trust` a state also learns from how later states of its run are judged, which has less luck in it than
+the result. The seeds are `LEARN` and a number, none of which is used for measuring. After a change of the features all
+models have to be fitted again.
+
+## Measuring
+
+```bash
+cargo run --release -p balatro-engine -- --runs 2000
+cargo run --release -p balatro-engine -- --runs 2000 --vs gained_mult=1
+cargo run --release -p balatro-engine -- --runs 2000 --model none --vs-model standard
 ```
 
 `--vs` plays every seed twice, without and with the change, and prints the difference with its 95 % interval. Results
 depend only on the seeds and options, not on the number of threads. `--help` lists everything, `--weights` all numbers.
-
 A run ends with the win at ante 8 or when it is lost. The average ante counts a win as 9, like `agent/tests/bench.sh`.
+
+`hands` plays only the hard blinds out of many runs, each with several orders of the deck. It shows within seconds what
+changes of the hand play are worth. `study` writes one line per blind to find out why runs are lost. `balatro-learn`'s
+`strategy` also plays with other unlocks and repeats every run with the simulator alone.
 
 ## Fair play
 
 `View` has no seed, random number streams or order of the deck. Cards that lie face down, in the hand or since they were
 discarded, are mixed with the deck and sorted by age, and Amber Acorn's jokers are sorted by age too. A test exchanges
-everything hidden and checks that the view stays the same. The engine has its own random numbers.
+everything hidden and checks that the view and every decision stay the same, also with the model and the search. The
+search deals the cards that nobody has seen anew for every try. The engine has its own random numbers.
 
 ## Tests
 
@@ -39,7 +72,7 @@ everything hidden and checks that the view stays the same. The engine has its ow
 BALATRO_ORACLE=/path/to/trace.jsonl SEEDS=30 SHOW=1 cargo test --release -p balatro-engine --test agreement -- --nocapture
 ```
 
-Sampling makes close decisions random, in both engines. The last column of the table says how often two engines with
+The rules were improved on purpose since then, so the numbers only tell how far they have moved away. Sampling makes close decisions random, in both engines. The last column of the table says how often two engines with
 different random numbers agree; when the Lua engine agrees as often, only its random numbers are different.
 
 ## Differences from the Lua engine

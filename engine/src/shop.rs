@@ -443,7 +443,7 @@ impl Engine {
         if let Some(action) = self.use_owned(view, false) {
             return action;
         }
-        if let Some(action) = self.judge_shop(view) {
+        if let Some(action) = self.choose_judged(view, self.weights.margin) {
             return action;
         }
 
@@ -539,7 +539,7 @@ impl Engine {
                 }
             }
         }
-        if let Some(action) = self.judge_pack(view) {
+        if let Some(action) = self.choose_judged(view, 0.0) {
             return action;
         }
         let build = self.assess(view);

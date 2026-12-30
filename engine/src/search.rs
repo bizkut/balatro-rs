@@ -119,19 +119,16 @@ impl Engine {
     /// Whether the engine beats the blind in this world after an action, without searching itself.
     fn beats(&self, world: &World, action: Action) -> bool {
         let mut world = world.clone();
+        let quick = Samples {
+            draw: self.samples.draw.min(10),
+            discards: 0,
+            search: 0,
+            ..self.samples
+        };
         let mut engine = Engine {
-            samples: Samples {
-                draw: self.samples.draw.min(10),
-                discards: 0,
-                search: 0,
-                ..self.samples
-            },
             random: world.random.clone(),
-            model: None,
-            record: None,
             memory: self.memory.clone(),
-            weights: self.weights.clone(),
-            curious: 0.0,
+            ..Engine::new(&self.weights, quick, 0)
         };
         let mut next = action;
         loop {

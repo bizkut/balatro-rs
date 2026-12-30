@@ -5,6 +5,7 @@ use balatro_learn::{ACTIONS, Net, Observation, TOKENS};
 #[test]
 fn gives_the_numbers_of_the_trainer() {
     let net = Net::read(&include_bytes!("data/net.bin")[..]).expect("a network");
+    assert!(net.hands && net.measure == 12);
     let mut seen = Observation::empty();
     let made_up = |i: usize| (i * 37 % 101) as f32 / 50.0 - 1.0;
     seen.tokens = std::array::from_fn(made_up);
@@ -16,14 +17,20 @@ fn gives_the_numbers_of_the_trainer() {
         .map(|line| line.parse().expect("a number"))
         .collect();
     let output = net.run(&seen);
-    assert_eq!(expected.len(), ACTIONS + 1);
+    assert_eq!(expected.len(), ACTIONS + 2);
     let mut most = 0.0f32;
     for (i, expected) in expected.iter().enumerate() {
         // The trainer fills up the logits of missing tokens with something else.
         if (2 * seen.count..2 * TOKENS).contains(&i) {
             continue;
         }
-        let found = output.logits.get(i).copied().unwrap_or(output.value);
+        let others = [output.value, output.win];
+        let found = *output
+            .logits
+            .iter()
+            .chain(&others)
+            .nth(i)
+            .expect("a number");
         assert!(
             (found - expected).abs() < 1e-5,
             "{i}: {found}, not {expected}"

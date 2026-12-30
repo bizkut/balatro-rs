@@ -16,6 +16,7 @@ mod weights;
 
 pub use engine::{Decision, Engine, Memory, Samples};
 pub use hands::Choice;
+pub use judge::Judged;
 pub use play::{End, play, play_with};
 pub use shop::{Appraisal, Appraised, Appraiser};
 pub use value::{FEATURES, Features, Model, Sample};

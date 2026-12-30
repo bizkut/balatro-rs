@@ -20,8 +20,8 @@ pub use data::*;
 pub use hand::{PokerHand, poker_hand};
 pub use rng::Rng;
 pub use run::{
-    BlindState, Blinds, Item, Locks, Offer, Options, Pack, PackOffer, Phase, Run, Shop, Slot, Tag,
-    VoucherOffer,
+    BlindState, Blinds, Item, Known, Locks, Offer, Options, Pack, PackOffer, Phase, Run, Shop,
+    Slot, Tag, VoucherOffer,
 };
 pub use score::{Created, Dice, High, Low, Outcome, Played, Score, Scorer};
 pub use state::{Blind, Consumable, HandLevel, Joker, Modifiers, RunState, Target, Vouchers};

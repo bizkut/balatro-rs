@@ -1,6 +1,6 @@
 use crate::random::Random;
-use crate::{Config, Net, Player, Profile, Search};
-use balatro_engine::{Decision, Engine, View, Weights};
+use crate::{Config, Move, Net, Player, Profile, Search};
+use balatro_engine::{Decision, View};
 use balatro_exact::{Action, Options, Phase, Run};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,20 +33,15 @@ fn play(who: &Opponent, seed: String, options: Options, number: u64, config: &Co
     let profile = Profile {
         locks: options.locks.clone(),
     };
-    let mut engine = Engine::new(&Weights::default(), config.samples, number);
-    let mut player = match who {
+    let net = match who {
         Opponent::Engine => None,
-        Opponent::Net(net) => Some(Player::new(net.clone(), config, profile, number)),
+        Opponent::Net(net) => Some(net.clone()),
     };
+    let mut player = Player::new(net, config, profile, number);
     let mut search = Search::new(config.search, config.samples, number);
     let (mut moves, mut decisions) = (Vec::new(), 0);
     while !run.won && run.phase != Phase::Over && decisions < config.most_decisions {
-        let view = View::new(&run);
-        let decision = match &mut player {
-            Some(player) => player.decide(&view),
-            None => engine.decide(&view),
-        };
-        let Some(mut decision) = decision else {
+        let Some(Move { mut decision, .. }) = player.decide(&View::new(&run)) else {
             break;
         };
         let hand = matches!(

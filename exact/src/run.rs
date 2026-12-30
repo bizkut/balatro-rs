@@ -3,6 +3,10 @@
 //! The game spreads its rules over queued events. The functions here do the same things in the order in which
 //! those events end up running.
 
+mod restore;
+
+pub use restore::Known;
+
 use crate::card::{Card, Edition, Enhancement, Rules, Seal, Suit};
 use crate::create::{Place, Rarity, Used, fronts};
 use crate::data::{

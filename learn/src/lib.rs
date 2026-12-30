@@ -16,10 +16,8 @@ mod vector;
 pub use env::{Config, Env, Finished, Outcome};
 pub use evaluate::{Game, Opponent, evaluate, replay};
 pub use net::{Net, Output};
-pub use observe::{
-    ACTIONS, GLOBAL_FEATURES, KINDS, Observation, TOKEN_FEATURES, TOKENS, best_legal,
-};
-pub use player::Player;
+pub use observe::{ACTIONS, GLOBAL_FEATURES, KINDS, Observation, TOKEN_FEATURES, TOKENS};
+pub use player::{Move, Opinion, Player};
 pub use profile::{Profile, Unlocks};
 pub use search::{Search, resample};
 pub use vector::{Rows, Vector};
