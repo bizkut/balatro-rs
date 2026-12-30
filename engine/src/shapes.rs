@@ -1,8 +1,8 @@
 //! Finds the best play in a set of cards without trying all of them.
 
 use balatro_exact::{
-    BlindKind, Card, Dice, Edition, Enhancement, Joker, JokerKind, Outcome, Rules, RunState, Score, Scorer,
-    Seal, Suit,
+    BlindKind, Card, Dice, Edition, Enhancement, Joker, JokerKind, Outcome, Rules, RunState, Score,
+    Scorer, Seal, Suit,
 };
 
 /// Chips a card adds by itself; only breaks ties between otherwise equal cards.
@@ -339,7 +339,13 @@ impl<'a> Table<'a> {
     }
 
     /// Scores a play out of these cards while at most `limit` others stay in hand.
-    pub fn score(&mut self, play: Play, cards: &[Card], limit: usize, dice: &mut impl Dice) -> Score {
+    pub fn score(
+        &mut self,
+        play: Play,
+        cards: &[Card],
+        limit: usize,
+        dice: &mut impl Dice,
+    ) -> Score {
         let bits = play.bits();
         let held = cards.iter().zip(0..).filter(|(_, i)| bits >> i & 1 == 0);
         self.scorer.evaluate_cards(

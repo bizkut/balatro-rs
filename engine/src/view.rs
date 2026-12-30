@@ -1,6 +1,6 @@
 use balatro_exact::{
-    Action, BlindState, Blinds, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer, PackKind,
-    PackOffer, PackSet, Phase, Run, RunState, Slot, Tag, VoucherOffer,
+    Action, BlindState, Blinds, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer,
+    PackKind, PackOffer, PackSet, Phase, Run, RunState, Slot, Tag, VoucherOffer,
 };
 
 /// What a player sees of a run, and everything the engine gets. It has no seed, no random number streams, no order
@@ -145,6 +145,27 @@ impl View {
             deck_size,
             all,
             state,
+        }
+    }
+
+    /// The same round in another state in which nothing is hidden.
+    pub(crate) fn with_open_state(&self, state: RunState, forced: Cards) -> View {
+        View {
+            hand: state.hand.iter().map(|card| Some(*card)).collect(),
+            unseen: state.deck.clone(),
+            deck_size: state.deck.len(),
+            forced,
+            all: self.all.clone(),
+            tags: Vec::new(),
+            items: Vec::new(),
+            vouchers: Vec::new(),
+            packs: Vec::new(),
+            pack: Vec::new(),
+            usable: Vec::new(),
+            items_usable: Vec::new(),
+            pack_usable: Vec::new(),
+            state,
+            ..*self
         }
     }
 

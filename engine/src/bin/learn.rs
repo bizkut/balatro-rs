@@ -251,7 +251,8 @@ impl Gradient {
             let logit = model.judge_with(sample, &mut inner);
             debug_assert_eq!(first.len(), FEATURES * offsets.len() * 6);
             let error = 1.0 / (1.0 + (-logit).exp()) - target;
-            for (((b, &x), &weight), d) in back.iter_mut().zip(&inner).zip(second).zip(&mut *d_second)
+            for (((b, &x), &weight), d) in
+                back.iter_mut().zip(&inner).zip(second).zip(&mut *d_second)
             {
                 *b = if x > 0.0 { error * weight } else { 0.0 };
                 *d += error * x.max(0.0);
@@ -337,7 +338,11 @@ fn fit_once(args: &Args, records: &[Record], teacher: Option<&Model>) -> Model {
         .step_by(10)
         .flat_map(|r| r.samples.iter().map(|s| (s, f32::from(u8::from(r.won)))))
         .collect();
-    println!("{} runs, {} states", records.len(), train.len() + test.len());
+    println!(
+        "{} runs, {} states",
+        records.len(),
+        train.len() + test.len()
+    );
     let mut model = args
         .model
         .clone()
