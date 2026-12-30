@@ -24,6 +24,10 @@ pub struct Samples {
     pub plays: usize,
     /// The same with versions that also get rid of useless cards.
     pub plays_filled: usize,
+    /// Discards out of all possible ones that are considered next to the usual ones.
+    pub discards: usize,
+    /// Orders of the deck on which every promising play and discard is tried, 0 for none. Much slower.
+    pub search: usize,
 }
 
 impl Default for Samples {
@@ -31,13 +35,15 @@ impl Default for Samples {
         Samples {
             build: 24,
             outlook: 16,
-            draw: 14,
+            draw: 40,
             order: 4,
             hidden: 6,
             hidden_plays: 15,
             luck: 20,
             plays: 6,
             plays_filled: 12,
+            discards: 0,
+            search: 0,
         }
     }
 }
@@ -54,10 +60,16 @@ impl Samples {
             "hidden_plays" => &mut self.hidden_plays,
             "luck" => &mut self.luck,
             "plays" => &mut self.plays,
+            "discards" => &mut self.discards,
+            "search" => &mut self.search,
             "plays_filled" => &mut self.plays_filled,
             _ => return false,
         };
-        *field = n.max(1);
+        *field = if matches!(name, "discards" | "search") {
+            n
+        } else {
+            n.max(1)
+        };
         true
     }
 }
@@ -106,8 +118,6 @@ pub struct Memory {
     pub outlook_for: Option<(u32, usize)>,
     /// Average best score of a fresh hand, without and with one discard.
     pub outlook: (f64, f64),
-    /// Best scores of fresh hands without, with one and with two discards.
-    pub futures: [Vec<f64>; 3],
 }
 
 /// Plays one run; every run needs a new engine.

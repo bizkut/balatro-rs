@@ -16,10 +16,12 @@ tune [options]
   --stake N             1 White to 8 Gold (1)
   --set KEY=VALUE       a weight, such as weak=45, flat.j_egg=3, income.j_golden=4, project.j_ramen=-0.3,
                         voucher.v_hone=9 or consumable.c_death=4
-  --samples KEY=N       a sample count: build, outlook, draw, order, hidden, hidden_plays, luck, plays, plays_filled
+  --samples KEY=N       a sample count: build, outlook, draw, order, hidden, hidden_plays, luck, plays, plays_filled,
+                        discards, search
   --vs KEY=VALUE        play every run a second time with this weight changed as well, and compare
   --vs-samples KEY=N    the same with a sample count
-  --model FILE          a model made by `learn` decides between the rounds; `none` for the rules
+  --model FILE          what decides between the rounds: a model made by `learn`, `standard` or `none` for the rules
+                        (standard)
   --vs-model FILE       play every run a second time with this model
   --csv FILE            write the result of every run
   --weights             list the weights and stop";
@@ -33,12 +35,15 @@ struct Setup {
 
 impl Setup {
     fn set_model(&mut self, path: &str) -> Result<(), String> {
-        self.model = None;
-        if path != "none" {
-            let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-            let model = Model::from_bytes(&bytes).ok_or(format!("{path} is no model"))?;
-            self.model = Some(Arc::new(model));
-        }
+        self.model = match path {
+            "none" => None,
+            "standard" => Some(Model::standard()),
+            _ => {
+                let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                let model = Model::from_bytes(&bytes).ok_or(format!("{path} is no model"))?;
+                Some(Arc::new(model))
+            }
+        };
         Ok(())
     }
 
@@ -49,7 +54,7 @@ impl Setup {
 
     fn set_samples(&mut self, text: &str) -> Result<(), String> {
         let (key, value): (_, usize) = pair(text)?;
-        if value > 0 && self.samples.set(key, value) {
+        if self.samples.set(key, value) {
             Ok(())
         } else {
             Err(format!("no such sample count: {text}"))
@@ -93,7 +98,7 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
     let mut base = Setup {
         weights: Weights::default(),
         samples: Samples::default(),
-        model: None,
+        model: Some(Model::standard()),
     };
     let mut changes = Vec::new();
     while let Some(name) = list.next() {

@@ -6,6 +6,7 @@ mod hands;
 mod judge;
 mod play;
 mod random;
+mod search;
 mod shapes;
 mod shop;
 mod sort;

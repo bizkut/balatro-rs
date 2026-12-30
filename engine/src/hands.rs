@@ -5,8 +5,8 @@ use crate::shapes::{Table, by_worth, worth};
 use crate::sort::lua_sort;
 use crate::{Engine, View, Weights};
 use balatro_exact::{
-    Action, BlindKind, Card, Cards, ConsumableKind, Dice, Edition, Enhancement, Hand, High,
-    JokerKind, Low, Rules, RunState, Score, Seal, Suit,
+    Action, BlindKind, Card, Cards, ConsumableKind, Edition, Enhancement, Hand, High, JokerKind,
+    Low, Rules, RunState, Score, Seal, Suit,
 };
 
 /// Cards that `quick_best` can look at.
@@ -107,26 +107,6 @@ fn future_points(w: &Weights, hands: i32, discards: i32, (fresh, improved): (f64
         + of((discards - hands).min(hands).max(0)) * gain * w.more_discards
 }
 
-/// What the hands that follow may add up to.
-struct Future {
-    average: f64,
-    /// Possible sums, ascending.
-    sums: Vec<f64>,
-}
-
-impl Future {
-    /// Chance to still collect `need` points when `now` is certain.
-    fn chance(&self, w: &Weights, need: f64, now: f64) -> f64 {
-        let rough = chance_to_win(w, need, now, self.average);
-        if self.sums.is_empty() || now >= need || w.sampled_future <= 0.0 {
-            return rough;
-        }
-        let missed = self.sums.partition_point(|&sum| now + sum < need);
-        let sampled = 1.0 - missed as f64 / self.sums.len() as f64;
-        rough + w.sampled_future * (sampled - rough)
-    }
-}
-
 /// The state after playing the cards, without new cards.
 fn state_after_play(view: &View, cards: Cards) -> RunState {
     let mut state = view.state().clone();
@@ -143,7 +123,7 @@ fn state_after_play(view: &View, cards: Cards) -> RunState {
 }
 
 /// The state after discarding the cards, without new cards.
-fn state_after_discard(view: &View, cards: Cards) -> RunState {
+pub(crate) fn state_after_discard(view: &View, cards: Cards) -> RunState {
     let mut state = view.state().clone();
     let gone: Vec<Card> = at(view.hand(), cards).copied().collect();
     state.hand.retain(|c| gone.iter().all(|g| g.id != c.id));
@@ -285,18 +265,49 @@ fn growth(w: &Weights, view: &View, table: &Table) -> f64 {
     value
 }
 
-/// Draws from the unseen cards.
+/// Draws from the unseen cards. Every play and discard is judged on the same ones, so that luck does not make one look
+/// better than another.
 struct Draws<'a> {
     random: &'a mut Random,
-    samples: usize,
     view: &'a View,
-    unseen: Vec<Card>,
+    /// The next cards of every sample, `most` each.
+    piles: Vec<Card>,
+    most: usize,
     pool: Vec<Card>,
 }
 
-impl Draws<'_> {
-    /// Average of `value` of the best score after keeping the cards at `held` and drawing back up.
-    fn after(&mut self, table: &mut Table, held: Cards, value: impl Fn(f64) -> f64) -> f64 {
+impl<'a> Draws<'a> {
+    fn new(
+        random: &'a mut Random,
+        view: &'a View,
+        unseen: &mut [Card],
+        samples: usize,
+    ) -> Draws<'a> {
+        let state = view.state();
+        let most = state.hand_size.max(3) as usize;
+        let most = most.min(view.deck_size()).min(unseen.len());
+        let mut piles = Vec::with_capacity(most * samples);
+        for _ in 0..samples {
+            piles.extend_from_slice(random.pick(unseen, most));
+        }
+        Draws {
+            random,
+            view,
+            piles,
+            most,
+            pool: Vec::with_capacity(MOST_CARDS),
+        }
+    }
+
+    /// Average of `value` of the number of a sample and its best score after keeping the cards at `held` and drawing back
+    /// up, over the first `samples`.
+    fn after(
+        &mut self,
+        table: &mut Table,
+        held: Cards,
+        samples: usize,
+        value: impl Fn(usize, f64) -> f64,
+    ) -> f64 {
         let (view, state) = (self.view, self.view.state());
         let limit = state.hand_size.max(0) as usize;
         let hidden = view.hand().len() - view.known().count_ones() as usize;
@@ -305,61 +316,22 @@ impl Draws<'_> {
         if state.blind.is_active(BlindKind::TheSerpent) {
             draw = 3;
         }
-        let draw = draw.min(view.deck_size()).min(MOST_CARDS - kept);
+        let draw = draw.min(self.most).min(MOST_CARDS - kept);
         self.pool.clear();
         self.pool.extend(at(view.hand(), held));
         let mut total = 0.0;
-        for _ in 0..self.samples {
-            let random = &mut *self.random;
+        for i in 0..samples {
             self.pool.truncate(kept);
             self.pool
-                .extend_from_slice(random.pick(&mut self.unseen, draw));
-            total += value(table.best_score(&self.pool, limit.saturating_sub(5), random));
+                .extend_from_slice(&self.piles[i * self.most..][..draw]);
+            let best = table.best_score(&self.pool, limit.saturating_sub(5), self.random);
+            total += value(i, best);
         }
-        total / self.samples as f64
+        total / samples as f64
     }
 }
 
 impl Engine {
-    /// Samples of the best score of a fresh hand, for `Memory::futures`.
-    fn futures(&mut self, view: &View, table: &mut Table) -> [Vec<f64>; 3] {
-        const SAMPLES: usize = 48;
-        let size = view.state().hand_size.max(1) as usize;
-        let mut cards = view.all_cards().to_vec();
-        let mut futures = [const { Vec::new() }; 3];
-        let held = size.saturating_sub(5);
-        for _ in 0..SAMPLES {
-            let pool = self.random.pick(&mut cards, (size + 6).min(MOST_CARDS));
-            for (n, scores) in futures.iter_mut().enumerate() {
-                let seen = &pool[..(size + 3 * n).min(pool.len())];
-                scores.push(table.best_score(seen, held, &mut self.random));
-            }
-        }
-        futures
-    }
-
-    /// What this many more hands and discards may bring.
-    fn future(&mut self, hands: i32, discards: i32) -> Future {
-        const SUMS: usize = 160;
-        let average = future_points(&self.weights, hands, discards, self.memory.outlook);
-        let mut sums = Vec::new();
-        if self.weights.sampled_future > 0.0 && hands > 0 {
-            let once = discards.clamp(0, hands);
-            let twice = (discards - hands).clamp(0, hands);
-            sums = vec![0.0; SUMS];
-            for sum in &mut sums {
-                for hand in 0..hands {
-                    let used = usize::from(hand < once) + usize::from(hand < twice);
-                    let scores = &self.memory.futures[used];
-                    let roll = self.random.roll("") * scores.len() as f64;
-                    *sum += scores[roll as usize];
-                }
-            }
-            sums.sort_unstable_by(f64::total_cmp);
-        }
-        Future { average, sums }
-    }
-
     /// Average best score of a fresh hand, without and with one discard.
     fn outlook(&mut self, view: &View, table: &mut Table) -> (f64, f64) {
         let size = view.state().hand_size.max(1) as usize;
@@ -378,6 +350,9 @@ impl Engine {
     /// Decides between playing and discarding. `None` without any cards.
     pub(crate) fn decide_hand(&mut self, view: &View) -> Option<Action> {
         let choices = self.consider_hand(view, false);
+        if self.samples.search > 0 {
+            return self.search(view, &choices);
+        }
         choices.first().map(|choice| choice.action)
     }
 
@@ -504,13 +479,9 @@ impl Engine {
         let outlook_for = Some((state.round, state.jokers.len()));
         if self.memory.outlook_for != outlook_for {
             self.memory.outlook = self.outlook(view, &mut table);
-            if self.weights.sampled_future > 0.0 {
-                self.memory.futures = self.futures(view, &mut table);
-            }
             self.memory.outlook_for = outlook_for;
         }
-        let after_play = self.future(hands - 2, discards);
-        let after_discard = self.future(hands - 1, discards - 1);
+        let outlook = self.memory.outlook;
 
         // The best few plays, each also filled up with cards that are in the way.
         lua_sort(&mut plays, |a, b| {
@@ -550,24 +521,32 @@ impl Engine {
 
         let w = &self.weights;
         let luck = self.samples.luck;
-        let mut draws = Draws {
-            random: &mut self.random,
-            samples: self.samples.draw,
-            view,
-            unseen,
-            pool: Vec::with_capacity(MOST_CARDS),
-        };
+        let samples = self.samples.draw;
+        let mut draws = Draws::new(&mut self.random, view, &mut unseen, samples);
         let mut choices: Vec<Choice> = Vec::with_capacity(picked.len() + sets.len());
         for play in &picked {
             let expected = play.both() / 2.0;
             let held = known & !play.cards;
             let value = if hands > 1 {
-                let value = |best: f64| after_play.chance(w, need, expected + best);
+                // Lucky plays score differently in every sample.
+                let mut rolls = Vec::new();
+                if w.foresight > 0.0 && play.high > play.score {
+                    rolls.extend((0..samples).map(|_| {
+                        let random = &mut *draws.random;
+                        let score = table.evaluate(at(hand, play.cards), at(hand, held), random);
+                        score.score
+                    }));
+                }
+                let future = future_points(w, hands - 2, discards, outlook);
+                let value = |i: usize, best: f64| {
+                    let points = rolls.get(i).copied().unwrap_or(expected);
+                    chance_to_win(w, need, points + best, future)
+                };
                 if w.foresight > 0.0 {
                     let next = state_after_play(view, play.cards);
-                    draws.after(&mut Table::new(&next), held, value)
+                    draws.after(&mut Table::new(&next), held, samples, value)
                 } else {
-                    draws.after(&mut table, held, value)
+                    draws.after(&mut table, held, samples, value)
                 }
             } else if play.high >= need {
                 let random = &mut *draws.random;
@@ -591,6 +570,22 @@ impl Engine {
 
         if discards > 0 {
             let mut tried = Vec::with_capacity(sets.len());
+            let mut sets = sets;
+            let future = future_points(w, hands - 1, discards - 1, outlook);
+            let value = |_: usize, best: f64| chance_to_win(w, need, best, future);
+            if self.samples.discards > 0 {
+                // A quick look at every possible discard.
+                let mut all = Vec::with_capacity(256);
+                all_plays(&positions, 0, forced, &mut all);
+                let quick = samples.min(5);
+                let mut all: Vec<(f64, Cards)> = all
+                    .into_iter()
+                    .map(|drop| (draws.after(&mut table, known & !drop, quick, value), drop))
+                    .collect();
+                all.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+                let best = all.iter().take(self.samples.discards);
+                sets.extend(best.map(|(_, drop)| known & !drop));
+            }
             for &set in &sets {
                 let mut useless: Vec<usize> = bits(known & !set).collect();
                 useless.sort_unstable_by_key(|&i| {
@@ -609,12 +604,11 @@ impl Engine {
                     continue;
                 }
                 tried.push(drop);
-                let value = |best: f64| after_discard.chance(w, need, best);
                 let value = if w.foresight > 0.0 {
                     let next = state_after_discard(view, drop);
-                    draws.after(&mut Table::new(&next), known & !drop, value)
+                    draws.after(&mut Table::new(&next), known & !drop, samples, value)
                 } else {
-                    draws.after(&mut table, known & !drop, value)
+                    draws.after(&mut table, known & !drop, samples, value)
                 };
                 choices.push(Choice {
                     action: Action::Discard(drop),

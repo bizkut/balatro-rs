@@ -73,8 +73,6 @@ weights! {
     strong_from = 3.0,
     /// How much more a stronger build is worth with every ante, as a part of its worth in ante 1.
     log_ante = 0.6,
-    /// Value of any joker that multiplies mult, now or once it has grown.
-    x_mult = 0.0,
     /// Share of the income of money jokers that counts.
     income = 0.6,
     /// For how many rounds it counts.
@@ -180,9 +178,7 @@ weights! {
     /// Needed part of the expected points at which the chance to win is one half.
     chance_center = 0.9,
     /// Whether the state after every play and discard is known exactly when the next hand is judged.
-    foresight = 0.0,
-    /// Part of the chance to win that comes from sampled sums of future hands instead of their average.
-    sampled_future = 0.0,
+    foresight = 1.0,
     /// Part of the gain from discards beyond the first one per hand.
     more_discards = 0.4,
     /// A Gold Card that stays in hand.
@@ -192,13 +188,13 @@ weights! {
     /// Risk for a Glass Card.
     played_glass = -0.75,
     /// Mult that a joker gains for good by a play.
-    gained_mult = 0.0,
+    gained_mult = 0.5,
     /// The same for X1 mult.
-    gained_x_mult = 0.0,
+    gained_x_mult = 12.0,
     /// The same for 10 chips, also of cards.
-    gained_chips = 0.0,
+    gained_chips = 0.4,
     /// A consumable that a play creates.
-    gained_card = 0.0,
+    gained_card = 2.0,
     /// Chance to win a blind that is given up for a dollar.
     chance_dollar = 0.0,
 }

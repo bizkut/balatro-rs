@@ -104,11 +104,12 @@ fn study(
         ));
     };
     let end = play_with(&mut run, &mut engine, |run, decision| {
-        if now.as_ref().is_some_and(|n| n.round != run.state.round) || run.phase == Phase::CashOut {
-            if let Some(start) = now.take() {
-                close(start, run, true, rerolls, bought);
-                (rerolls, bought) = (0, 0);
-            }
+        let next_round = now.as_ref().is_some_and(|n| n.round != run.state.round);
+        if (next_round || run.phase == Phase::CashOut)
+            && let Some(start) = now.take()
+        {
+            close(start, run, true, rerolls, bought);
+            (rerolls, bought) = (0, 0);
         }
         match decision {
             Decision::Act(Action::Reroll) => rerolls += 1,

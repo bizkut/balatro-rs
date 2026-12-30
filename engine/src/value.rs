@@ -12,6 +12,7 @@ use balatro_exact::{
     Blind, BlindKind, Card, ConsumableKind, Debuff, Edition, Enhancement, Hand, High, Joker,
     JokerKind, PackKind, PackSet, Rules, RunState, Seal, Slot, Tag, TagKind, VoucherKind,
 };
+use std::sync::{Arc, LazyLock};
 
 /// Hands on which every case is judged. They are drawn in the same way in every run, so that luck does not make
 /// states look different.
@@ -665,6 +666,15 @@ impl Sample {
 }
 
 impl Model {
+    /// The model that comes with the engine. How it was made is in `README.md`.
+    pub fn standard() -> Arc<Model> {
+        static MODEL: LazyLock<Arc<Model>> = LazyLock::new(|| {
+            let bytes = include_bytes!("model.bin");
+            Arc::new(Model::from_bytes(bytes).expect("a model with these features"))
+        });
+        MODEL.clone()
+    }
+
     /// A model that knows nothing, to be trained.
     pub fn new(hidden: usize, seed: u64) -> Model {
         use balatro_exact::Dice;

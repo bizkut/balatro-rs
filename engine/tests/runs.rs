@@ -1,7 +1,7 @@
 //! Whole runs: every decision is possible, runs end, the same seeds give the same results, and nothing hidden
 //! changes a decision.
 
-use balatro_engine::{Decision, Engine, Samples, View, Weights, play};
+use balatro_engine::{Appraiser, Decision, Engine, Model, Samples, View, Weights, play, play_with};
 use balatro_exact::*;
 
 fn engine(seed: u64) -> Engine {
@@ -57,7 +57,17 @@ fn never_uses_hidden_information() {
     let mut hidden = [0; 3];
     for (n, boss) in [bosses; 3].concat().into_iter().enumerate() {
         let mut run = Run::new(&format!("HIDDEN{n}"), &Options::default());
-        let mut engine = engine(n as u64);
+        let mut engine = if n < bosses.len() {
+            engine(n as u64)
+        } else {
+            // All that can be switched on.
+            let samples = Samples {
+                discards: 4,
+                search: 2,
+                ..Samples::default()
+            };
+            Engine::new(&Weights::default(), samples, n as u64).with_model(Model::standard())
+        };
         while run.state.ante < 4 && run.phase != Phase::Over {
             if run.blinds.next != Slot::Boss {
                 run.blinds.kinds[2] = boss;
@@ -69,9 +79,11 @@ fn never_uses_hidden_information() {
             hidden[0] += state.hand.iter().filter(|c| c.face_down).count();
             hidden[1] += state.discard.iter().filter(|c| c.face_down).count();
             hidden[2] += state.jokers.iter().filter(|j| j.face_down).count();
+            let same = engine.clone().decide(&View::new(&disguised));
             let Some(decision) = engine.decide(&view) else {
                 break;
             };
+            assert_eq!(same.as_ref(), Some(&decision), "{boss:?}");
             decision.perform(&mut run).expect("a legal move");
         }
     }
@@ -111,4 +123,44 @@ fn takes_a_certain_win() {
         panic!("any play wins");
     };
     assert_eq!(cards.count_ones(), 1, "with as few cards as possible");
+}
+
+/// The simulator alone comes to the same end when it gets nothing but the seed and the moves.
+#[test]
+fn moves_lead_to_the_same_end_without_the_engine() {
+    let mut won = 0;
+    for n in 0..12 {
+        let mut run = Run::new(&format!("REPLAY{n}"), &Options::default());
+        let mut engine = engine(n).with_model(Model::standard());
+        let mut moves = Vec::new();
+        let end = play_with(&mut run, &mut engine, |_, decision| {
+            moves.push(decision.clone())
+        });
+        let mut again = Run::new(&format!("REPLAY{n}"), &Options::default());
+        for decision in &moves {
+            assert!(!again.won && decision.is_legal(&again));
+            decision.perform(&mut again).expect("a legal move");
+        }
+        assert_eq!((again.won, &again), (end.won, &run));
+        won += u32::from(end.won);
+    }
+    assert!(won > 3, "only {won} of 12 runs won");
+}
+
+/// Hieroglyph can lead to ante 0, where hands were once judged as worth less than nothing.
+#[test]
+fn judges_builds_before_ante_1() {
+    let mut run = Run::new("ANTE0", &Options::default());
+    let mut engine = engine(1);
+    while run.phase != Phase::Shop {
+        let decision = engine.decide(&View::new(&run)).expect("the run goes on");
+        decision.perform(&mut run).expect("a legal move");
+    }
+    run.grant_voucher(VoucherKind::Hieroglyph);
+    run.grant_voucher(VoucherKind::Petroglyph);
+    assert!(run.state.ante < 1);
+    let mut appraiser = Appraiser::new(&Weights::default(), Samples::default(), 1);
+    let found = appraiser.appraise(&View::new(&run));
+    assert!(found.later_log.is_finite() && found.later_log > 0.0);
+    assert!(found.items.iter().all(|item| item.value.is_finite()));
 }
