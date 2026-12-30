@@ -133,6 +133,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "balatro-learn"
+version = "0.1.0"
+dependencies = [
+ "balatro-engine",
+ "balatro-exact",
+]
+
+[[package]]
 name = "balatro-profile"
 version = "0.1.0"
 dependencies = [
