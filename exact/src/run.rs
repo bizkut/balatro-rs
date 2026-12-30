@@ -479,7 +479,7 @@ impl Run {
         }
         match joker.kind {
             CreditCard => self.state.bankrupt_at -= i64::from(of("extra")),
-            Chicot if sign > 0 => self.disable_blind(),
+            Chicot if sign > 0 && !self.state.blind.disabled => self.disable_blind(),
             ChaosTheClown => {
                 self.state.free_rerolls += sign;
                 self.update_reroll_cost(false);
@@ -832,10 +832,17 @@ impl Run {
         let kind = self.blinds.kinds[slot as usize];
         self.set_blind(kind);
         let shuffles = kind == BlindKind::AmberAcorn && self.state.jokers.len() > 1;
-        self.setting_blind(kind, shuffles);
+        let (disables, late) = self.setting_blind(kind, shuffles);
         let key = Key::new("nr").number(self.state.ante);
         self.rng.shuffle(key, &mut self.state.deck, |card| card.id);
-        self.draw_to_hand();
+        // Disabling The Manacle draws a card. After it more room is filled twice, by itself and by drawing the hand.
+        if disables > 0 {
+            self.disable_blind();
+        }
+        self.fill_hand(!late);
+        for _ in 1..disables {
+            self.disable_blind();
+        }
     }
 
     /// `Blind:set_blind`.
@@ -882,13 +889,10 @@ impl Run {
         }
     }
 
-    /// `Blind:disable`.
+    /// `Blind:disable`, for a boss. Two Chicots do this twice, which gives back twice as much.
     pub(crate) fn disable_blind(&mut self) {
         let blind = &mut self.state.blind;
-        let Some(kind) = blind
-            .kind
-            .filter(|k| k.info().boss.is_some() && !blind.disabled)
-        else {
+        let Some(kind) = blind.kind.filter(|k| k.info().boss.is_some()) else {
             return;
         };
         blind.disabled = true;
@@ -930,7 +934,9 @@ impl Run {
 
     /// Jokers with `context.setting_blind`. Some act at once, others queue an event, and some events queue another
     /// one that runs after the blind is set up.
-    fn setting_blind(&mut self, kind: BlindKind, shuffles: bool) {
+    /// Returns how often the boss gets disabled once the deck is shuffled, and whether messages of other jokers delay
+    /// that until the hand is being drawn.
+    fn setting_blind(&mut self, kind: BlindKind, shuffles: bool) -> (usize, bool) {
         use JokerKind::*;
         enum Event {
             Slice(usize, usize),
@@ -938,10 +944,10 @@ impl Run {
             Stone,
             Burglar,
             Tarot,
-            Disable,
         }
         let is_boss = kind.info().boss.is_some();
         let mut events = Vec::new();
+        let (mut disables, mut late) = (0, false);
         let mut sliced = 0u64;
         let mut joker_room = self.state.joker_slots - self.state.jokers.len() as i32;
         let mut consumable_room = self.state.consumable_slots - self.state.consumables.len() as i32;
@@ -953,7 +959,14 @@ impl Run {
                 continue;
             }
             match kind {
-                Chicot if at == i && is_boss => events.push(Event::Disable),
+                Chicot if at == i && is_boss => {
+                    if disables == 0 {
+                        late = events
+                            .iter()
+                            .any(|e| matches!(e, Event::Burglar | Event::Tarot));
+                    }
+                    disables += 1;
+                }
                 Madness if at == i && !is_boss => {
                     self.state.jokers[i].x_mult += const { Madness.number("extra") };
                     let victims = self
@@ -1009,7 +1022,7 @@ impl Run {
                     self.state.discards_left = 0;
                     self.state.hands_left += const { Burglar.number("extra") as i32 };
                 }
-                Event::Tarot | Event::Disable => {}
+                Event::Tarot => {}
             }
         }
         self.lose_jokers(sliced);
@@ -1020,15 +1033,12 @@ impl Run {
             }
         }
         for event in events {
-            match event {
-                Event::Tarot => {
-                    let card = self.create_consumable(ConsumableSet::Tarot, "car", false);
-                    self.add_consumable(card);
-                }
-                Event::Disable => self.disable_blind(),
-                _ => {}
+            if let Event::Tarot = event {
+                let card = self.create_consumable(ConsumableSet::Tarot, "car", false);
+                self.add_consumable(card);
             }
         }
+        (disables, late)
     }
 
     /// Positions of the jokers that fit, in order of creation, as `pseudorandom_element` sees them.
@@ -1116,13 +1126,18 @@ impl Run {
 
     /// `DRAW_TO_HAND`: fills the hand, then the first hand of a round wakes some jokers and the boss acts.
     pub(crate) fn draw_to_hand(&mut self) {
+        self.fill_hand(true);
+    }
+
+    fn fill_hand(&mut self, juggle_draws: bool) {
+        let mut juggled = 0;
         while let Some(i) = self.tags.iter().position(|t| t.kind == TagKind::Juggle) {
             self.tags.remove(i);
             let size = const { number(TagKind::Juggle.info().config, "h_size", 0.0) as i32 };
             self.juggled += size;
             self.state.hand_size += size;
-            if !self.state.hand.is_empty() && self.state.hand_size > 1 {
-                self.draw_cards(size as usize);
+            if juggle_draws && !self.state.hand.is_empty() && self.state.hand_size > 1 {
+                juggled += size;
             }
         }
         if self.state.hand_size <= 0 && self.state.hand.is_empty() {
@@ -1135,7 +1150,7 @@ impl Run {
         } else {
             (self.state.hand_size.max(0) - self.state.hand.len() as i32).max(0)
         };
-        self.draw_cards(count as usize);
+        self.draw_cards((count + juggled) as usize);
         if !started {
             self.first_hand_drawn();
         }
@@ -1964,7 +1979,7 @@ impl Run {
         let joker = self.state.jokers[i];
         let act = resolve(&self.state.jokers, i);
         match act.map(|a| a.kind) {
-            Some(JokerKind::Luchador) => self.disable_blind(),
+            Some(JokerKind::Luchador) if !self.state.blind.disabled => self.disable_blind(),
             Some(JokerKind::DietCola) => self.add_tag(Tag {
                 kind: TagKind::Double,
                 hand: None,
