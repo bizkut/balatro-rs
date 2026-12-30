@@ -57,6 +57,21 @@ A run ends with the win at ante 8 or when it is lost. The average ante counts a 
 changes of the hand play are worth. `study` writes one line per blind to find out why runs are lost. `balatro-learn`'s
 `strategy` also plays with other unlocks and repeats every run with the simulator alone.
 
+## Results
+
+Red Deck, White Stake, 95 % intervals, on seeds that were used for nothing before:
+
+| | runs | won | average ante | runs/s, 4 threads |
+| --- | --- | --- | --- | --- |
+| first engine, the rules of the Lua engine | 5000 | 15.7% (14.7 to 16.7) | 6.31 | 103 |
+| standard model and better hands, the same seeds | 5000 | 79.4% (78.3 to 80.5) | 8.40 | 33 |
+| the same with the locks of a new profile | 2000 | 76.6% (74.6 to 78.4) | 8.24 | 36 |
+| the same with random unlocks | 2000 | 78.1% (76.2 to 79.9) | 8.31 | 35 |
+
+All wins of the last two rows were repeated by the simulator alone. The model was fitted with everything unlocked. The
+rule-based player `expert/` of [BalatroAI](https://github.com/alex-furrier/BalatroAI), whose documents gave some of the
+ideas, won 31.2% (28.4 to 34.1) of 1000 runs in its own simulator with everything unlocked.
+
 ## Fair play
 
 `View` has no seed, random number streams or order of the deck. Cards that lie face down, in the hand or since they were
