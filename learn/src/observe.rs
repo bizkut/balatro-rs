@@ -105,12 +105,6 @@ pub struct Observation {
     pub actions: [Option<Action>; ACTIONS],
 }
 
-/// The most probable of the possible actions.
-pub fn best_legal(logits: &[f32; ACTIONS], actions: &[Option<Action>; ACTIONS]) -> Option<usize> {
-    let legal = (0..ACTIONS).filter(|&i| actions[i].is_some());
-    legal.max_by(|&a, &b| logits[a].total_cmp(&logits[b]).then(b.cmp(&a)))
-}
-
 /// Compresses big numbers of both signs.
 fn log(x: f64) -> f64 {
     x.signum() * x.abs().ln_1p()

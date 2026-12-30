@@ -1,7 +1,7 @@
 use crate::observe::{ACTIONS, Observation};
 use crate::random::Random;
 use crate::seat::{Look, Seat};
-use crate::{Profile, Unlocks};
+use crate::{Net, Profile, Unlocks};
 use balatro_engine::{Decision, Samples, View};
 use balatro_exact::{Options, Phase, Run, Slot};
 
@@ -27,6 +27,17 @@ pub struct Config {
     pub teach: bool,
     /// Orders of the deck on which hands are tried in evaluations, 0 to leave them to the engine.
     pub search: u64,
+}
+
+impl Config {
+    /// The settings with which this network was trained.
+    pub fn for_net(self, net: &Net) -> Self {
+        Config {
+            hands: net.hands,
+            measure: net.measure,
+            ..self
+        }
+    }
 }
 
 impl Default for Config {

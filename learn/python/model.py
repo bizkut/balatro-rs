@@ -52,7 +52,7 @@ class Net(nn.Module):
         self.last = nn.LayerNorm(width)
         self.of_token = Pair(width, width, 2)
         self.of_none = Pair(width, width, ACTIONS - 2 * TOKENS)
-        self.value = Pair(width, width, 1)
+        self.value = Pair(width, width, 2)
         for block in self.blocks:
             block.out.weight = block.out.weight * 0.4
             block.forward.second.weight = block.forward.second.weight * 0.4
@@ -60,7 +60,8 @@ class Net(nn.Module):
             pair.second.weight = pair.second.weight * 0.01
 
     def __call__(self, tokens, kinds, counts, globals):
-        """Any number of tokens up to TOKENS. Returns logits of all actions and the value."""
+        """Any number of tokens up to TOKENS. Returns logits of all actions, the expected reward and the logit of the
+        chance to win."""
         batch, length = kinds.shape
         x = self.kinds(kinds) + self.things(tokens)
         x = mx.concatenate([self.general(globals)[:, None], x], axis=1)
@@ -71,10 +72,11 @@ class Net(nn.Module):
         of_tokens = self.of_token(x[:, 1:]).reshape(batch, 2 * length)
         unused = mx.zeros((batch, 2 * (TOKENS - length)), of_tokens.dtype)
         logits = mx.concatenate([of_tokens, unused, self.of_none(x[:, 0])], axis=1)
-        return logits, self.value(x[:, 0])[:, 0]
+        value = self.value(x[:, 0])
+        return logits, value[:, 0], value[:, 1]
 
-    def save(self, path):
-        """Writes the file that `src/net.rs` reads."""
+    def save(self, path, hands, measure):
+        """Writes the file that `src/net.rs` reads. `hands` and `measure` are settings of the training."""
 
         def pair(p):
             return [p.first.weight, p.first.bias, p.second.weight, p.second.bias]
@@ -86,8 +88,8 @@ class Net(nn.Module):
             parts += [b.before_forward.weight, b.before_forward.bias, *pair(b.forward)]
         parts += [self.last.weight, self.last.bias]
         parts += [*pair(self.of_token), *pair(self.of_none), *pair(self.value)]
-        sizes = (TOKENS, TOKEN_FEATURES, GLOBAL_FEATURES, KINDS, ACTIONS, *self.sizes)
+        sizes = (TOKENS, TOKEN_FEATURES, GLOBAL_FEATURES, KINDS, ACTIONS, *self.sizes, int(hands), measure)
         with open(path, "wb") as file:
-            file.write(b"BALLRN01" + struct.pack("<10I", *sizes))
+            file.write(b"BALLRN02" + struct.pack("<12I", *sizes))
             for part in parts:
                 file.write(np.array(part, np.float32).astype("<f4").tobytes())

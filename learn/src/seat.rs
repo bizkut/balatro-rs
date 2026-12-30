@@ -51,6 +51,11 @@ impl Seat {
         self.choices.len() > 1 || !state.consumables.is_empty() || leaf
     }
 
+    /// What the engine does without a network.
+    pub fn engine_decides(&mut self, view: &View) -> Option<Decision> {
+        self.engine.decide(view)
+    }
+
     pub fn look(&mut self, view: &View) -> Look {
         self.choices.clear();
         let known = match view.phase() {

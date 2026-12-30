@@ -95,11 +95,11 @@ class Learner:
         return sum(p.size for _, p in tree_flatten(self.net.parameters()))
 
     def _act(self, tokens, kinds, counts, globals, masks):
-        logits, values = self.net(tokens, kinds, counts, globals)
+        logits, values, wins = self.net(tokens, kinds, counts, globals)
         logits = masked(logits, masks)
         actions = mx.random.categorical(logits)
         chosen = mx.take_along_axis(nn.log_softmax(logits), actions[:, None], axis=1)[:, 0]
-        return actions, chosen, values
+        return actions, chosen, values, mx.sigmoid(wins)
 
     def fresh_optimizer(self):
         self.optimizer.state.update(tree_map(mx.zeros_like, self.optimizer.state))
@@ -111,18 +111,19 @@ class Learner:
             weights = batch["weights"]
             mean = lambda x: (x * weights).sum() / weights.sum()
             seen = [batch[k] for k in ("tokens", "kinds", "counts", "globals")]
-            logits, values = self.net(*seen)
+            logits, values, wins = self.net(*seen)
             logs = nn.log_softmax(masked(logits, batch["masks"]))
             entropy = mean(-(mx.exp(logs) * mx.where(batch["masks"] > 0, logs, 0)).sum(axis=1))
             # As a part of what there is to explain, so that it matters as much as the policy.
             wrong = mean((values - batch["returns"]) ** 2) / spread
+            doubt = mean(nn.losses.binary_cross_entropy(wins, batch["chances"], reduction="none"))
             chosen = mx.take_along_axis(logs, batch["actions"][:, None], axis=1)[:, 0]
             if imitate:
                 known = batch["known"] * weights
                 policy = -(chosen * known).sum() / mx.maximum(known.sum(), 1)
                 right = (mx.argmax(logs, axis=1) == batch["actions"]) * known
                 agree = right.sum() / mx.maximum(known.sum(), 1)
-                return policy + 0.25 * wrong, (policy, wrong, entropy, agree, agree)
+                return policy + 0.25 * (wrong + doubt), (policy, wrong, doubt, entropy, agree, agree)
             change = chosen - batch["logs"]
             ratio = mx.exp(change)
             gain = batch["gains"]
@@ -130,8 +131,8 @@ class Learner:
             policy = -mean(mx.minimum(ratio * gain, limited * gain))
             kl = mean(ratio - 1 - change)
             clipped = mean(mx.abs(ratio - 1) > args.clip)
-            total = policy + 0.25 * wrong - entropy_weight * entropy
-            return total, (policy, wrong, entropy, kl, clipped)
+            total = policy + 0.25 * (wrong + doubt) - entropy_weight * entropy
+            return total, (policy, wrong, doubt, entropy, kl, clipped)
 
         (_, numbers), slopes = nn.value_and_grad(self.net, loss)(batch)
         slopes, norm = optim.clip_grad_norm(slopes, 1.0)
@@ -156,7 +157,7 @@ class Learner:
         """Writes the averaged weights for `src/net.rs`."""
         net = Net(self.args.width, self.args.layers)
         net.update(self.average)
-        net.save(path)
+        net.save(path, self.args.hands, self.args.measure)
 
     def save(self, folder):
         for name, tree in dict(
@@ -183,20 +184,27 @@ class Rollout:
         self.seen = {k: v.reshape(steps, count, *v.shape[1:]) for k, v in flat.items()}
         numbers = lambda kind: np.zeros((steps, count), kind)
         self.actions, self.advice = numbers(np.int32), numbers(np.int32)
-        self.logs, self.values = numbers(np.float32), numbers(np.float32)
+        self.logs = numbers(np.float32)
+        self.values, self.wins = numbers(np.float32), numbers(np.float32)
         self.rewards, self.ends = numbers(np.float32), numbers(np.uint8)
 
-    def finish(self, last, imitate, args):
-        """Estimates advantages; `last` are the values of the decisions after the rollout."""
+    def gains(self, rewards, values, last, discount, trace):
+        """Generalised advantage estimates; `last` are the values of the decisions after the rollout."""
         gains = np.zeros((self.steps, self.count), np.float32)
         gain = np.zeros(self.count, np.float32)
         after = last
         for t in reversed(range(self.steps)):
             goes_on = self.ends[t] == 0
-            surprise = self.rewards[t] + args.discount * after * goes_on - self.values[t]
-            gain = surprise + args.discount * args.trace * goes_on * gain
+            surprise = rewards[t] + discount * after * goes_on - values[t]
+            gain = surprise + discount * trace * goes_on * gain
             gains[t] = gain
-            after = self.values[t]
+            after = values[t]
+        return gains
+
+    def finish(self, last, last_wins, imitate, args):
+        """Estimates what every decision was worth; `last` belongs to the decisions after the rollout."""
+        gains = self.gains(self.rewards, self.values, last, args.discount, args.trace)
+        chances = self.wins + self.gains(self.ends == 2, self.wins, last_wins, 1, args.trace)
         returns = gains + self.values
         self.spread = max(float(returns.var()), 0.05)  # little when no run ended yet
         self.explained = 1 - (returns - self.values).var() / max(returns.var(), 1e-9)
@@ -208,6 +216,7 @@ class Rollout:
             known=(actions >= 0).astype(np.float32).reshape(n),
             logs=self.logs.reshape(n),
             returns=returns.reshape(n),
+            chances=chances.clip(0, 1).reshape(n),
             gains=((gains - gains.mean()) / (gains.std() + 1e-8)).reshape(n),
         )
 
@@ -345,7 +354,7 @@ class Training:
             quota = math.ceil(len(queue) / args.steps)
             for t in range(args.steps):
                 start = time.time()
-                actions, logs, values = act()
+                actions, logs, values, wins = act()
                 if teaching:
                     # First what the engine does, then more and more of what the network does.
                     trust = max(0.2, 1 - state["decisions"] / args.imitate)
@@ -353,7 +362,8 @@ class Training:
                     actions = np.where(follow, envs.advice, actions).astype(np.int32)
                 for k, v in envs.seen.items():
                     rollout.seen[k][t] = v
-                rollout.actions[t], rollout.logs[t], rollout.values[t] = actions, logs, values
+                rollout.actions[t], rollout.logs[t] = actions, logs
+                rollout.values[t], rollout.wins[t] = values, wins
                 rollout.advice[t] = envs.advice
                 spent["acting"] += time.time() - start
                 # The processor plays while the graphics chip learns from the last rollout.
@@ -372,7 +382,7 @@ class Training:
                         numbers.append(learner.update(update_imitates, batch, rate, entropy, spread))
                         state["updates"] += 1
                         if not update_imitates:
-                            epoch_kl = 0.9 * epoch_kl + 0.1 * numbers[-1][3]
+                            epoch_kl = 0.9 * epoch_kl + 0.1 * numbers[-1][4]
                 spent["updating"] += time.time() - start
                 start = time.time()
                 step.result()
@@ -391,7 +401,7 @@ class Training:
                 break  # an unfinished rollout is lost
             if numbers:
                 mean = np.mean(numbers, axis=0)
-                names = ["policy_loss", "value_loss", "entropy"]
+                names = ["policy_loss", "value_loss", "win_loss", "entropy"]
                 names += ["agreement"] * 2 if update_imitates else ["kl", "clipped"]
                 results = dict(zip([*names, "gradient"], mean))
                 results |= dict(updates=len(numbers), explained=before.explained)
@@ -414,8 +424,8 @@ class Training:
             self.log(runs=state["runs"], speed=n * args.steps / seconds, **results, **busy)
             spent = dict.fromkeys(spent, 0.0)
 
-            _, _, last = act()
-            rollout.finish(last, teaching, args)
+            _, _, *last = act()
+            rollout.finish(*last, teaching, args)
             rollout, before = before, rollout
             queue, numbers, epoch_kl = [], [], 0.0
             spread = before.spread if spread is None else 0.9 * spread + 0.1 * before.spread

@@ -31,14 +31,16 @@ def test_rust_is_the_same():
     for pair in (net.of_token, net.of_none):
         pair.second.weight = pair.second.weight * 100
     keys = ("tokens", "kinds", "counts", "globals")
-    logits, values = (np.array(x) for x in net(*(mx.array(seen[k]) for k in keys)))
+    logits, values, wins = net(*(mx.array(seen[k]) for k in keys))
+    logits, values, wins = np.array(logits), np.array(values), np.array(mx.sigmoid(wins))
     with tempfile.NamedTemporaryFile() as file:
-        net.save(file.name)
-        rust_logits, rust_values = environments.infer(file.name, seen)
+        net.save(file.name, hands=True, measure=3)
+        rust_logits, rust_values, rust_wins = environments.infer(file.name, seen)
     legal = seen["masks"] > 0
     assert legal.sum() > 200 and logits[legal].std() > 0.05
     assert np.abs(logits - rust_logits)[legal].max() < 1e-4
     assert np.abs(values - rust_values).max() < 1e-4
+    assert np.abs(wins - rust_wins).max() < 1e-4 and wins.std() > 1e-3
 
 
 def test_padding_changes_nothing():
@@ -48,8 +50,8 @@ def test_padding_changes_nothing():
     assert longest < TOKENS
     cut = {k: mx.array(v[:, :longest] if k in ("tokens", "kinds") else v) for k, v in seen.items()}
     masks = cut.pop("masks")
-    short, _ = net(**cut)
-    full, _ = net(**{k: mx.array(seen[k]) for k in cut})
+    short, *_ = net(**cut)
+    full, *_ = net(**{k: mx.array(seen[k]) for k in cut})
     assert short.shape == full.shape == (16, ACTIONS)
     assert mx.abs((short - full) * masks).max().item() < 1e-5
 
@@ -67,9 +69,9 @@ def write_fixture():
     seen["kinds"] = np.arange(TOKENS, dtype=np.int32)[None] * 7 + 1
     seen["counts"][:] = 9
     keys = ("tokens", "kinds", "counts", "globals")
-    logits, value = net(*(mx.array(seen[k]) for k in keys))
-    net.save(folder / "net.bin")
-    numbers = [*np.array(logits)[0], value.item()]
+    logits, value, win = net(*(mx.array(seen[k]) for k in keys))
+    net.save(folder / "net.bin", hands=True, measure=12)
+    numbers = [*np.array(logits)[0], value.item(), mx.sigmoid(win).item()]
     (folder / "output.txt").write_text("".join(f"{x:.7g}\n" for x in numbers))
 
 

@@ -80,7 +80,7 @@ def _load():
         c.c_void_p,
         c.c_void_p,
     ]
-    lib.learn_infer.argtypes = [c.c_char_p, c.c_uint32] + [c.c_void_p] * 6
+    lib.learn_infer.argtypes = [c.c_char_p, c.c_uint32] + [c.c_void_p] * 7
     return lib
 
 
@@ -139,12 +139,12 @@ def evaluate(path, prefix, first, count, threads, options):
 
 
 def infer(path, seen):
-    """What the network in Rust says."""
+    """What the network in Rust says: logits, values and chances to win."""
     n = len(seen["counts"])
-    logits, values = np.zeros((n, ACTIONS), np.float32), np.zeros(n, np.float32)
+    logits = np.zeros((n, ACTIONS), np.float32)
+    values, wins = np.zeros(n, np.float32), np.zeros(n, np.float32)
     given = [np.ascontiguousarray(seen[k]) for k in ("tokens", "kinds", "counts", "globals")]
-    if LIB.learn_infer(
-        str(path).encode(), n, *(a.ctypes.data for a in given), logits.ctypes.data, values.ctypes.data
-    ):
+    results = (logits, values, wins)
+    if LIB.learn_infer(str(path).encode(), n, *(a.ctypes.data for a in (*given, *results))):
         raise OSError(f"cannot read {path}")
-    return logits, values
+    return results

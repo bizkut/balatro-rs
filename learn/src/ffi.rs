@@ -188,7 +188,7 @@ pub unsafe extern "C" fn learn_evaluate(
 /// Runs the network at `path` on observations, to compare it with the trainer. Returns 0, or 1 when it cannot be read.
 ///
 /// # Safety
-/// The pointers must lead to `n` rows, `values` to `n` numbers and `logits` to `n * ACTIONS`.
+/// The pointers must lead to `n` rows, `values` and `wins` to `n` numbers and `logits` to `n * ACTIONS`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn learn_infer(
     path: *const c_char,
@@ -199,6 +199,7 @@ pub unsafe extern "C" fn learn_infer(
     globals: *const f32,
     logits: *mut f32,
     values: *mut f32,
+    wins: *mut f32,
 ) -> i32 {
     let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
     let Ok(net) = Net::load(path.as_ref()) else {
@@ -221,6 +222,7 @@ pub unsafe extern "C" fn learn_infer(
             let output = net.run(&seen);
             from_raw_parts_mut(logits.add(i * ACTIONS), ACTIONS).copy_from_slice(&output.logits);
             values.add(i).write(output.value);
+            wins.add(i).write(output.win);
         }
     }
     0
