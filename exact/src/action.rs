@@ -412,6 +412,12 @@ impl Run {
         self.apply_voucher(kind);
     }
 
+    /// Replaces the random numbers, so that everything that is not decided yet comes out differently. The cards that
+    /// lie face down and the order of the deck stay.
+    pub fn reseed(&mut self, seed: &str) {
+        self.rng = crate::Rng::new(seed);
+    }
+
     pub fn grant_dollars(&mut self, dollars: i64) {
         self.state.dollars += dollars;
     }

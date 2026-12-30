@@ -1,6 +1,6 @@
 use balatro_exact::{
-    Action, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer, PackOffer, PackSet, Phase,
-    Run, RunState, Slot, VoucherOffer,
+    Action, Blinds, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer, PackKind,
+    PackOffer, PackSet, Phase, Run, RunState, Slot, Tag, VoucherOffer,
 };
 
 /// What a player sees of a run, and everything the engine gets. It has no seed, no random number streams, no order
@@ -24,6 +24,11 @@ pub struct View {
     usable: Vec<bool>,
     items_usable: Vec<bool>,
     pack_usable: Vec<bool>,
+    blinds: Blinds,
+    skip_tags: [Option<Tag>; 2],
+    tags: Vec<Tag>,
+    open_pack: Option<(PackKind, u8)>,
+    can_reroll_boss: bool,
 }
 
 /// Leaves only what makes a card different to a player.
@@ -128,6 +133,11 @@ impl View {
                 }
                 None => run.phase == Phase::Hand,
             },
+            blinds: run.blinds,
+            skip_tags: [Slot::Small, Slot::Big].map(|slot| run.skip_tag(slot)),
+            tags: run.tags.clone(),
+            open_pack: run.pack.as_ref().map(|pack| (pack.kind, pack.choices)),
+            can_reroll_boss: run.is_legal(Action::RerollBoss),
             hand,
             unseen,
             deck_size,
@@ -192,6 +202,30 @@ impl View {
     /// The cards of the open pack.
     pub fn pack(&self) -> &[Offer] {
         &self.pack
+    }
+
+    /// Kind of the open pack and how many of its cards can still be chosen.
+    pub fn open_pack(&self) -> Option<(PackKind, u8)> {
+        self.open_pack
+    }
+
+    /// The blinds of this ante, which the run info shows at any time.
+    pub fn blinds(&self) -> &Blinds {
+        &self.blinds
+    }
+
+    /// The tags for skipping the small and the big blind.
+    pub fn skip_tags(&self) -> [Option<Tag>; 2] {
+        self.skip_tags
+    }
+
+    /// Tags that wait for their effect.
+    pub fn tags(&self) -> &[Tag] {
+        &self.tags
+    }
+
+    pub fn can_reroll_boss(&self) -> bool {
+        self.can_reroll_boss
     }
 
     /// Chips that the boss of this ante needs, counting small ones like The Needle as normal.
