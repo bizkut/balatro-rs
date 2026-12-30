@@ -1,0 +1,16 @@
+[package]
+name = "balatro-bridge"
+version = "0.1.0"
+edition = "2024"
+description = "Lets the real game ask balatro-learn what to do, through a C interface"
+license = "MIT"
+
+[lib]
+name = "balatro"
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+balatro-exact = { path = "../exact" }
+balatro-engine = { path = "../engine" }
+balatro-learn = { path = "../learn" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
