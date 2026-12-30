@@ -109,6 +109,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "balatro-engine"
+version = "0.1.0"
+dependencies = [
+ "balatro-exact",
+ "serde_json",
+]
+
+[[package]]
 name = "balatro-exact"
 version = "0.1.0"
 dependencies = [

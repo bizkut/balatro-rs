@@ -1,0 +1,13 @@
+[package]
+name = "balatro-engine"
+version = "0.1.0"
+edition = "2024"
+description = "Plays Balatro without AI: exact scores, sampled draws and shop weights that can be tuned over many runs"
+license = "MIT"
+default-run = "tune"
+
+[dependencies]
+balatro-exact = { path = "../exact" }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
