@@ -56,13 +56,15 @@ start)
     build
     python_environment
     mkdir -p "$dir"
+    touch "$dir/output.txt"
+    lines=$(wc -l <"$dir/output.txt")
     # caffeinate keeps the Mac awake as long as the training runs.
     awake=$(command -v caffeinate >/dev/null && echo "caffeinate -i" || true)
     nohup $awake nice -n 19 "$venv/bin/python" -u "$here/python/train.py" --dir "$dir" "$@" \
         >>"$dir/output.txt" 2>&1 </dev/null &
     for _ in $(seq 60); do
         sleep 1
-        if grep -q parameters "$dir/output.txt" && running; then
+        if tail -n +$((lines + 1)) "$dir/output.txt" | grep -q parameters && running; then
             echo "training in $dir; stop with: $0 stop $dir"
             exit
         fi
