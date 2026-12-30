@@ -4,7 +4,6 @@ use super::{Build, Pools, Power, has_targets, judge, power, real_cost, side_valu
 use crate::shapes::{Shaping, Table};
 use crate::{Engine, Samples, View, Weights};
 use balatro_exact::{Cards, ConsumableKind, Hand, Item, Joker, JokerKind, RunState};
-use std::borrow::Cow;
 
 /// What one thing is worth. Everything is 0 where it does not apply.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -100,17 +99,6 @@ fn background(state: &RunState) -> RunState {
     }
 }
 
-/// `power` lowers all hands before ante 1, to which Hieroglyph can lead, until they score less than nothing.
-fn grounded(state: &RunState) -> Cow<'_, RunState> {
-    if state.ante >= 1 {
-        return Cow::Borrowed(state);
-    }
-    Cow::Owned(RunState {
-        ante: 1,
-        ..state.clone()
-    })
-}
-
 impl Appraiser {
     /// `seed` is for the sampled hands and must not depend on hidden things of the run.
     pub fn new(weights: &Weights, samples: Samples, seed: u64) -> Self {
@@ -192,7 +180,7 @@ impl Appraiser {
         let list = jokers.clone();
         let power = power(
             &self.engine.weights,
-            &grounded(view.state()),
+            view.state(),
             jokers,
             &build.pools,
             true,
@@ -259,7 +247,7 @@ impl Appraiser {
             unreachable!("prepared before")
         };
         *cache.planets[hand as usize].get_or_insert_with(|| {
-            let mut state = grounded(view.state()).into_owned();
+            let mut state = view.state().clone();
             let (level, info) = (&mut state.hands[hand as usize], hand.info());
             level.level += 1;
             level.mult += info.level_mult;

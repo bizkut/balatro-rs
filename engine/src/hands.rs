@@ -5,8 +5,8 @@ use crate::shapes::{Table, by_worth, worth};
 use crate::sort::lua_sort;
 use crate::{Engine, View, Weights};
 use balatro_exact::{
-    Action, BlindKind, Card, Cards, ConsumableKind, Edition, Enhancement, Hand, High, JokerKind,
-    Low, Rules, Score, Seal, Suit,
+    Action, BlindKind, Card, Cards, ConsumableKind, Dice, Edition, Enhancement, Hand, High, JokerKind,
+    Low, Rules, RunState, Score, Seal, Suit,
 };
 
 /// Cards that `quick_best` can look at.
@@ -19,6 +19,8 @@ struct Candidate {
     score: f64,
     high: f64,
     dollars: i64,
+    /// Value of what grows, in dollars.
+    growth: f64,
     hand: Hand,
 }
 
@@ -103,6 +105,69 @@ fn future_points(w: &Weights, hands: i32, discards: i32, (fresh, improved): (f64
     of(hands) * fresh
         + of(discards.min(hands)) * gain
         + of((discards - hands).min(hands).max(0)) * gain * w.more_discards
+}
+
+/// What the hands that follow may add up to.
+struct Future {
+    average: f64,
+    /// Possible sums, ascending.
+    sums: Vec<f64>,
+}
+
+impl Future {
+    /// Chance to still collect `need` points when `now` is certain.
+    fn chance(&self, w: &Weights, need: f64, now: f64) -> f64 {
+        let rough = chance_to_win(w, need, now, self.average);
+        if self.sums.is_empty() || now >= need || w.sampled_future <= 0.0 {
+            return rough;
+        }
+        let missed = self.sums.partition_point(|&sum| now + sum < need);
+        let sampled = 1.0 - missed as f64 / self.sums.len() as f64;
+        rough + w.sampled_future * (sampled - rough)
+    }
+}
+
+/// The state after playing the cards, without new cards.
+fn state_after_play(view: &View, cards: Cards) -> RunState {
+    let mut state = view.state().clone();
+    let mut positions = [0; 5];
+    let mut count = 0;
+    for (i, at) in bits(view.known()).enumerate() {
+        if cards >> at & 1 != 0 {
+            positions[count] = i;
+            count += 1;
+        }
+    }
+    state.play_hand(&positions[..count], &mut Low);
+    state
+}
+
+/// The state after discarding the cards, without new cards.
+fn state_after_discard(view: &View, cards: Cards) -> RunState {
+    let mut state = view.state().clone();
+    let gone: Vec<Card> = at(view.hand(), cards).copied().collect();
+    state.hand.retain(|c| gone.iter().all(|g| g.id != c.id));
+    state.discards_left -= 1;
+    state.round_discards_used += 1;
+    let rules = Rules::new(&state);
+    let castle = state.castle;
+    for joker in &mut state.jokers {
+        match joker.kind {
+            JokerKind::GreenJoker => joker.mult = (joker.mult - 1.0).max(0.0),
+            JokerKind::Ramen => joker.x_mult -= 0.01 * gone.len() as f64,
+            JokerKind::HitTheRoad => {
+                let jacks = gone.iter().filter(|c| !c.debuff && c.rank_id() == 11);
+                joker.x_mult += 0.5 * jacks.count() as f64;
+            }
+            JokerKind::Castle => {
+                let fits = gone.iter().filter(|c| c.is_suit(castle, rules));
+                joker.chips += 3.0 * fits.count() as f64;
+            }
+            _ => {}
+        }
+    }
+    state.discard.extend(gone);
+    state
 }
 
 /// Sets of cards worth keeping when discarding.
@@ -193,7 +258,7 @@ fn keep_sets(view: &View) -> Vec<Cards> {
 /// What a play costs or earns beyond its points: dollars, things that pay when kept in hand, and glass that may
 /// break.
 fn side_value(w: &Weights, view: &View, play: &Candidate) -> f64 {
-    let mut value = play.dollars as f64;
+    let mut value = play.dollars as f64 + play.growth;
     let blue_pays = view.free_consumable_slots() > 0;
     for card in at(view.hand(), view.known() & !play.cards).filter(|c| !c.debuff) {
         if card.enhancement == Enhancement::Gold {
@@ -206,6 +271,18 @@ fn side_value(w: &Weights, view: &View, play: &Candidate) -> f64 {
     let glass =
         at(view.hand(), play.cards).filter(|c| c.enhancement == Enhancement::Glass && !c.debuff);
     value + w.played_glass * glass.count() as f64
+}
+
+/// Value in dollars of everything that the last play evaluated with `table` lets grow.
+fn growth(w: &Weights, view: &View, table: &Table) -> f64 {
+    let after = table.outcome();
+    let mut value = w.gained_card * after.created.len() as f64;
+    for (old, new) in view.state().jokers.iter().zip(&after.jokers) {
+        value += w.gained_mult * (new.mult - old.mult)
+            + w.gained_x_mult * (new.x_mult - old.x_mult)
+            + w.gained_chips * (new.chips - old.chips) / 10.0;
+    }
+    value
 }
 
 /// Draws from the unseen cards.
@@ -244,6 +321,45 @@ impl Draws<'_> {
 }
 
 impl Engine {
+    /// Samples of the best score of a fresh hand, for `Memory::futures`.
+    fn futures(&mut self, view: &View, table: &mut Table) -> [Vec<f64>; 3] {
+        const SAMPLES: usize = 48;
+        let size = view.state().hand_size.max(1) as usize;
+        let mut cards = view.all_cards().to_vec();
+        let mut futures = [const { Vec::new() }; 3];
+        let held = size.saturating_sub(5);
+        for _ in 0..SAMPLES {
+            let pool = self.random.pick(&mut cards, (size + 6).min(MOST_CARDS));
+            for (n, scores) in futures.iter_mut().enumerate() {
+                let seen = &pool[..(size + 3 * n).min(pool.len())];
+                scores.push(table.best_score(seen, held, &mut self.random));
+            }
+        }
+        futures
+    }
+
+    /// What this many more hands and discards may bring.
+    fn future(&mut self, hands: i32, discards: i32) -> Future {
+        const SUMS: usize = 160;
+        let average = future_points(&self.weights, hands, discards, self.memory.outlook);
+        let mut sums = Vec::new();
+        if self.weights.sampled_future > 0.0 && hands > 0 {
+            let once = discards.clamp(0, hands);
+            let twice = (discards - hands).clamp(0, hands);
+            sums = vec![0.0; SUMS];
+            for sum in &mut sums {
+                for hand in 0..hands {
+                    let used = usize::from(hand < once) + usize::from(hand < twice);
+                    let scores = &self.memory.futures[used];
+                    let roll = self.random.roll("") * scores.len() as f64;
+                    *sum += scores[roll as usize];
+                }
+            }
+            sums.sort_unstable_by(f64::total_cmp);
+        }
+        Future { average, sums }
+    }
+
     /// Average best score of a fresh hand, without and with one discard.
     fn outlook(&mut self, view: &View, table: &mut Table) -> (f64, f64) {
         let size = view.state().hand_size.max(1) as usize;
@@ -307,6 +423,7 @@ impl Engine {
             .map(|cards| {
                 let held = at(hand, known & !cards);
                 let low: Score = table.evaluate(at(hand, cards), held.clone(), &mut Low);
+                let growth = growth(&self.weights, view, &table);
                 let high = if low.luck {
                     table.evaluate(at(hand, cards), held, &mut High).score
                 } else {
@@ -317,6 +434,7 @@ impl Engine {
                     score: low.score,
                     high,
                     dollars: low.dollars,
+                    growth,
                     hand: low.hand,
                 }
             })
@@ -386,9 +504,13 @@ impl Engine {
         let outlook_for = Some((state.round, state.jokers.len()));
         if self.memory.outlook_for != outlook_for {
             self.memory.outlook = self.outlook(view, &mut table);
+            if self.weights.sampled_future > 0.0 {
+                self.memory.futures = self.futures(view, &mut table);
+            }
             self.memory.outlook_for = outlook_for;
         }
-        let outlook = self.memory.outlook;
+        let after_play = self.future(hands - 2, discards);
+        let after_discard = self.future(hands - 1, discards - 1);
 
         // The best few plays, each also filled up with cards that are in the way.
         lua_sort(&mut plays, |a, b| {
@@ -440,10 +562,13 @@ impl Engine {
             let expected = play.both() / 2.0;
             let held = known & !play.cards;
             let value = if hands > 1 {
-                let future = future_points(w, hands - 2, discards, outlook);
-                draws.after(&mut table, held, |best| {
-                    chance_to_win(w, need, expected + best, future)
-                })
+                let value = |best: f64| after_play.chance(w, need, expected + best);
+                if w.foresight > 0.0 {
+                    let next = state_after_play(view, play.cards);
+                    draws.after(&mut Table::new(&next), held, value)
+                } else {
+                    draws.after(&mut table, held, value)
+                }
             } else if play.high >= need {
                 let random = &mut *draws.random;
                 let mut roll = |_: &usize| {
@@ -454,6 +579,7 @@ impl Engine {
             } else {
                 0.0
             };
+            let value = value + w.chance_dollar * (play.dollars as f64 + play.growth);
             choices.push(Choice {
                 action: Action::Play(play.cards),
                 value,
@@ -464,7 +590,6 @@ impl Engine {
         }
 
         if discards > 0 {
-            let future = future_points(w, hands - 1, discards - 1, outlook);
             let mut tried = Vec::with_capacity(sets.len());
             for &set in &sets {
                 let mut useless: Vec<usize> = bits(known & !set).collect();
@@ -484,9 +609,13 @@ impl Engine {
                     continue;
                 }
                 tried.push(drop);
-                let value = draws.after(&mut table, known & !drop, |best| {
-                    chance_to_win(w, need, best, future)
-                });
+                let value = |best: f64| after_discard.chance(w, need, best);
+                let value = if w.foresight > 0.0 {
+                    let next = state_after_discard(view, drop);
+                    draws.after(&mut Table::new(&next), known & !drop, value)
+                } else {
+                    draws.after(&mut table, known & !drop, value)
+                };
                 choices.push(Choice {
                     action: Action::Discard(drop),
                     value,

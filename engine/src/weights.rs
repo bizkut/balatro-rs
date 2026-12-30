@@ -171,12 +171,18 @@ weights! {
     death = 4.0,
     /// Cards of another suit that a deck may have more before suits are not changed any more.
     suit_lead = 3.0,
+    /// With a model: how much the logarithm of the odds must improve for a purchase.
+    margin = 0.0,
     /// Whether a joker is sold to end the Verdant Leaf's debuff.
     sell_for_leaf = 1.0,
     /// Playing: how sharply the chance to win depends on the points still needed.
     chance_slope = 4.5,
     /// Needed part of the expected points at which the chance to win is one half.
     chance_center = 0.9,
+    /// Whether the state after every play and discard is known exactly when the next hand is judged.
+    foresight = 0.0,
+    /// Part of the chance to win that comes from sampled sums of future hands instead of their average.
+    sampled_future = 0.0,
     /// Part of the gain from discards beyond the first one per hand.
     more_discards = 0.4,
     /// A Gold Card that stays in hand.
@@ -185,6 +191,16 @@ weights! {
     held_blue_seal = 3.0,
     /// Risk for a Glass Card.
     played_glass = -0.75,
+    /// Mult that a joker gains for good by a play.
+    gained_mult = 0.0,
+    /// The same for X1 mult.
+    gained_x_mult = 0.0,
+    /// The same for 10 chips, also of cards.
+    gained_chips = 0.0,
+    /// A consumable that a play creates.
+    gained_card = 0.0,
+    /// Chance to win a blind that is given up for a dollar.
+    chance_dollar = 0.0,
 }
 
 fn table<K: Copy + PartialEq, const N: usize>(

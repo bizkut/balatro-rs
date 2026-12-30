@@ -1,5 +1,5 @@
 use balatro_exact::{
-    Action, Blinds, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer, PackKind,
+    Action, BlindState, Blinds, Card, Cards, Consumable, ConsumableKind, Item, Joker, Offer, PackKind,
     PackOffer, PackSet, Phase, Run, RunState, Slot, Tag, VoucherOffer,
 };
 
@@ -19,6 +19,7 @@ pub struct View {
     packs: Vec<PackOffer>,
     pack: Vec<Offer>,
     boss_chips: f64,
+    blind_chips: f64,
     ectoplasm_cost: i32,
     open_hand: bool,
     usable: Vec<bool>,
@@ -125,6 +126,7 @@ impl View {
                 Vec::new()
             },
             pack: pack.to_vec(),
+            blind_chips: run.blind_chips(),
             boss_chips: run.blind_chips() * boss.mult.max(2.0),
             ectoplasm_cost: run.ectoplasm_cost(),
             open_hand: match &run.pack {
@@ -231,6 +233,20 @@ impl View {
     /// Chips that the boss of this ante needs, counting small ones like The Needle as normal.
     pub fn boss_chips(&self) -> f64 {
         self.boss_chips
+    }
+
+    /// Chips that a blind with multiplier 1 needs in this ante.
+    pub fn blind_chips(&self) -> f64 {
+        self.blind_chips
+    }
+
+    /// The blind that is played now or comes next.
+    pub fn next_blind(&self) -> Slot {
+        let open = |slot: &Slot| {
+            let state = self.blinds.states[*slot as usize];
+            !matches!(state, BlindState::Defeated | BlindState::Skipped)
+        };
+        Slot::ALL.into_iter().find(open).unwrap_or(Slot::Boss)
     }
 
     /// Hand size that the next Ectoplasm takes.
