@@ -1,5 +1,7 @@
 //! The state as the game exports it, made from a simulated run or from a recorded state of the real game.
 
+#![allow(dead_code)] // not every test uses everything
+
 use balatro_exact::*;
 use serde_json::{Map, Value, json};
 

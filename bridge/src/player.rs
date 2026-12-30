@@ -110,20 +110,29 @@ impl Player {
             (decision, by) = (Decision::Act(better), "search");
         }
         let mut answer = json!({"action": answer::action(&decision), "by": by});
-        if let Some(opinion) = found.opinion {
-            let short = |x: f32| (f64::from(x) * 1e4).round() / 1e4;
+        let short = |x: f32| (f64::from(x) * 1e4).round() / 1e4;
+        let chosen = |action: &Action| Decision::Act(*action) == decision;
+        // The network has preferences and one chance to win, the engine's model a chance for every action.
+        let (name, options) = match &found.opinion {
+            Some(opinion) => ("probability", &opinion.actions),
+            None => ("win", &found.judged),
+        };
+        let own = options.iter().find(|(action, _)| chosen(action));
+        if let Some(opinion) = &found.opinion {
             answer["win"] = short(opinion.win).into();
-            let chosen = |action: &Action| Decision::Act(*action) == decision;
-            let own = opinion.actions.iter().find(|(action, _)| chosen(action));
             if let Some((_, probability)) = own {
                 answer["probability"] = short(*probability).into();
             }
-            let others = opinion.actions.iter().filter(|(action, _)| !chosen(action));
-            let others = others.take(ALTERNATIVES).map(|(action, probability)| {
-                json!({
-                    "action": answer::action(&Decision::Act(*action)),
-                    "probability": short(*probability),
-                })
+        } else if let Some((_, win)) = own.or(options.first()) {
+            // Using owned things is not judged; it should not make the run worse.
+            answer["win"] = short(*win).into();
+        }
+        if !options.is_empty() {
+            let others = options.iter().filter(|(action, _)| !chosen(action));
+            let others = others.take(ALTERNATIVES).map(|(action, number)| {
+                let mut other = json!({"action": answer::action(&Decision::Act(*action))});
+                other[name] = short(*number).into();
+                other
             });
             answer["alternatives"] = others.collect();
         }

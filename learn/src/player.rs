@@ -23,11 +23,15 @@ pub struct Opinion {
     pub win: f32,
 }
 
-/// A move, with the opinion of the network if it was asked.
+/// A move, with the opinion of whoever was asked.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Move {
     pub decision: Decision,
+    /// That of the network.
     pub opinion: Option<Opinion>,
+    /// The chances to win after different actions that the engine's model judged, best first. Empty without a model, and
+    /// when the network decided.
+    pub judged: Vec<(Action, f32)>,
 }
 
 impl Player {
@@ -46,15 +50,20 @@ impl Player {
 
     /// The next move; `None` when there is nothing left to do.
     pub fn decide(&mut self, view: &View) -> Option<Move> {
-        let alone = |decision| Move {
-            decision,
-            opinion: None,
-        };
         let Some(net) = &self.net else {
-            return self.seat.engine_decides(view).map(alone);
+            let (decision, judged) = self.seat.engine_decides(view)?;
+            return Some(Move {
+                decision,
+                opinion: None,
+                judged,
+            });
         };
         match self.seat.look(view) {
-            Look::Do(decision) => Some(alone(decision)),
+            Look::Do(decision) => Some(Move {
+                decision,
+                opinion: None,
+                judged: Vec::new(),
+            }),
             Look::Choose(seen) => think(net, &seen),
             Look::Nothing => None,
         }
@@ -78,5 +87,6 @@ fn think(net: &Net, seen: &Observation) -> Option<Move> {
             actions,
             win: output.win,
         }),
+        judged: Vec::new(),
     })
 }

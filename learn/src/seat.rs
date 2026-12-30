@@ -1,6 +1,6 @@
 use crate::{Config, Observation, Profile};
 use balatro_engine::{Appraiser, Choice, Decision, Engine, Samples, View, Weights};
-use balatro_exact::{BlindKind, Phase, RunState};
+use balatro_exact::{Action, BlindKind, Phase, RunState};
 
 /// What a run waits for.
 pub(crate) enum Look {
@@ -57,9 +57,20 @@ impl Seat {
         self.choices.len() > 1 || !state.consumables.is_empty() || leaf
     }
 
-    /// What the engine does without a network.
-    pub fn engine_decides(&mut self, view: &View) -> Option<Decision> {
-        self.engine.decide(view)
+    /// What the engine does without a network, and the chances to win after the actions that its model judged, best
+    /// first.
+    pub fn engine_decides(&mut self, view: &View) -> Option<(Decision, Vec<(Action, f32)>)> {
+        let decision = self.engine.decide(view)?;
+        let mut judged = self.engine.judge_actions(view);
+        judged.sort_by(|a, b| b.value.total_cmp(&a.value));
+        let mut chances: Vec<(Action, f32)> = Vec::with_capacity(judged.len());
+        for one in &judged {
+            // A joker can be sold for different ones; the best counts.
+            if chances.iter().all(|(action, _)| *action != one.action) {
+                chances.push((one.action, one.chance()));
+            }
+        }
+        Some((decision, chances))
     }
 
     pub fn look(&mut self, view: &View) -> Look {
