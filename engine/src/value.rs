@@ -193,7 +193,7 @@ impl Sight {
             keep_promising(&mut table, &mut found, pool, size.saturating_sub(5));
             shapes.push(found);
         }
-        let blinds = *view.blinds();
+        let blinds = view.blinds().kinds;
         let boss = Blind {
             kind: Some(blinds[2]),
             ..Blind::NONE

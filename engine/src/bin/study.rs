@@ -169,9 +169,7 @@ fn main() {
             }
         };
         let threads: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-        let joined = threads
-            .into_iter()
-            .map(|t| t.join().expect("a run failed"));
+        let joined = threads.into_iter().map(|t| t.join().expect("a run failed"));
         joined.collect()
     });
     let mut all: Vec<(usize, String)> = parts.into_iter().flatten().collect();

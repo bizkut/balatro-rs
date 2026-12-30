@@ -1,0 +1,15 @@
+[package]
+name = "balatro-learn"
+version = "0.1.0"
+edition = "2024"
+description = "Learns the strategy of Balatro: blinds, shops, packs and consumables, while balatro-engine plays the hands"
+license = "MIT"
+default-run = "strategy"
+
+[lib]
+# The shared library is what the trainer loads, and what the real game can load.
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+balatro-exact = { path = "../exact" }
+balatro-engine = { path = "../engine" }
