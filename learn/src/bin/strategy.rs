@@ -1,6 +1,6 @@
 //! Measures how well a trained network plays complete runs, next to the engine on the same seeds.
 
-use balatro_engine::{Model, Samples};
+use balatro_engine::Samples;
 use balatro_exact::{BackKind, Options};
 use balatro_learn::{Config, Game, Net, Opponent, Unlocks, Vector, evaluate, replay};
 use std::sync::Arc;
@@ -16,7 +16,7 @@ strategy [options]
   --deck NAME           red, blue, ... (red)
   --stake N             1 White to 8 Gold (1)
   --unlocks NAME        all, fresh or random (all)
-  --model FILE          let the engine judge win chances with this model
+  --rules               the engine decides between two rounds without its model
   --samples KEY=N       a sample count of the engine, see balatro-engine
   --search N            try the engine's plays and discards on N orders of the deck, which takes long (0)
   --alone               do not play the seeds with the engine as well
@@ -65,6 +65,10 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
                 args.alone = true;
                 continue;
             }
+            "--rules" => {
+                args.config.model = false;
+                continue;
+            }
             _ => {}
         }
         let value = list.next().ok_or(format!("{name} needs a value"))?;
@@ -91,12 +95,7 @@ fn read_args(mut list: impl Iterator<Item = String>) -> Result<Option<Args>, Str
                     _ => return Err(format!("no unlocks {value}")),
                 }
             }
-            "--model" => {
-                let bytes = std::fs::read(&value).map_err(|error| format!("{value}: {error}"))?;
-                let model = Model::from_bytes(&bytes).ok_or(format!("{value} is no model"))?;
-                args.config.model = Some(Arc::new(model));
-            }
-            "--search" => args.config.search = number(&value)?,
+            "--search" => args.config.samples.search = number(&value)?,
             "--samples" => {
                 let (key, n) = value.split_once('=').ok_or("KEY=N expected")?;
                 if !args.config.samples.set(key, number(n)?) {

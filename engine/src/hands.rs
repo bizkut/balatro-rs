@@ -347,8 +347,8 @@ impl Engine {
         (fresh / samples as f64, improved / samples as f64)
     }
 
-    /// Decides between playing and discarding. `None` without any cards.
-    pub(crate) fn decide_hand(&mut self, view: &View) -> Option<Action> {
+    /// Decides between playing and discarding, with a search if `samples.search` is set. `None` without any cards.
+    pub fn decide_hand(&mut self, view: &View) -> Option<Action> {
         let choices = self.consider_hand(view, false);
         if self.samples.search > 0 {
             return self.search(view, &choices);

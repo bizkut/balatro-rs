@@ -2,7 +2,6 @@
 
 use crate::observe::{ACTIONS, GLOBAL_FEATURES, KINDS, TOKEN_FEATURES, TOKENS};
 use crate::{Config, Net, Observation, Opponent, Rows, Unlocks, Vector, evaluate};
-use balatro_engine::Model;
 use balatro_exact::{BackKind, Options};
 use std::ffi::{CStr, c_char};
 use std::slice::{from_raw_parts, from_raw_parts_mut};
@@ -27,22 +26,12 @@ pub struct Settings {
     pub win_reward: f32,
     /// Whether the network sees the win chances of the engine's model.
     pub judged: u32,
-    /// File of the model with which the engine judges win chances, or null.
-    pub model: *const c_char,
+    /// Whether the engine uses this model as well.
+    pub model: u32,
 }
 
 impl Settings {
-    /// `None` when the model cannot be read.
-    ///
-    /// # Safety
-    /// `model` is null or a text that ends with 0.
-    unsafe fn config(&self) -> Option<Config> {
-        let mut model = None;
-        if !self.model.is_null() {
-            let path = unsafe { CStr::from_ptr(self.model) }.to_string_lossy();
-            let bytes = std::fs::read(path.as_ref()).ok()?;
-            model = Some(Arc::new(Model::from_bytes(&bytes)?));
-        }
+    fn config(&self) -> Config {
         let mut config = Config {
             options: Options {
                 deck: BackKind::ALL[self.deck as usize],
@@ -57,14 +46,14 @@ impl Settings {
             teach: self.teach != 0,
             hands: self.hands != 0,
             judged: self.judged != 0,
-            model,
+            model: self.model != 0,
             ..Config::default()
         };
         let names = ["draw", "outlook", "order", "plays", "plays_filled", "luck"];
         for (name, n) in names.into_iter().zip(self.samples).filter(|(_, n)| *n > 0) {
             config.samples.set(name, n as usize);
         }
-        Some(config)
+        config
     }
 }
 
@@ -115,7 +104,7 @@ pub unsafe extern "C" fn learn_sizes(sizes: *mut u32) {
     }
 }
 
-/// Creates environments and writes their first observations. Null when the model of the engine cannot be read.
+/// Creates environments and writes their first observations.
 ///
 /// # Safety
 /// `settings` must be valid and `arrays` must have `count` rows.
@@ -127,9 +116,7 @@ pub unsafe extern "C" fn learn_new(
     seed: u64,
     arrays: *const Arrays,
 ) -> *mut Vector {
-    let Some(config) = (unsafe { (*settings).config() }) else {
-        return std::ptr::null_mut();
-    };
+    let config = unsafe { &*settings }.config();
     let vector = Vector::new(&config, count as usize, threads as usize, seed);
     vector.write(unsafe { (*arrays).rows(vector.len()) });
     Box::into_raw(Box::new(vector))
@@ -176,7 +163,7 @@ pub unsafe extern "C" fn learn_step(
 }
 
 /// Plays `count` complete runs with the network at `path`, or with the engine alone if it is null. Writes the last ante
-/// of each, 9 for a win, and the number of decisions. Returns 0, or 1 when the network or the model cannot be read.
+/// of each, 9 for a win, and the number of decisions. Returns 0, or 1 when the network cannot be read.
 ///
 /// # Safety
 /// The strings must end with 0, `results` must have room for `2 * count` numbers.
@@ -199,9 +186,7 @@ pub unsafe extern "C" fn learn_evaluate(
             Err(_) => return 1,
         }
     };
-    let Some(config) = (unsafe { (*settings).config() }) else {
-        return 1;
-    };
+    let config = unsafe { &*settings }.config();
     let seeds = first..first + u64::from(count);
     let games = evaluate(&who, &text(prefix), seeds, threads as usize, &config);
     for (i, game) in games.iter().enumerate() {

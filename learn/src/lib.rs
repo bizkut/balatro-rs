@@ -9,7 +9,6 @@ mod observe;
 mod player;
 mod profile;
 mod random;
-mod search;
 mod seat;
 mod vector;
 
@@ -19,5 +18,4 @@ pub use net::{Net, Output};
 pub use observe::{ACTIONS, GLOBAL_FEATURES, KINDS, Observation, TOKEN_FEATURES, TOKENS};
 pub use player::{Move, Opinion, Player};
 pub use profile::{Profile, Unlocks};
-pub use search::{Search, resample};
 pub use vector::{Rows, Vector};

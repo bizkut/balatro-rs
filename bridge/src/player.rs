@@ -3,7 +3,7 @@ use crate::read::{Field, Result};
 use crate::state::read_state;
 use balatro_engine::{Decision, View};
 use balatro_exact::{Action, JokerKind, Locks, TagKind, VoucherKind};
-use balatro_learn::{Config, Net, Profile, Search};
+use balatro_learn::{Config, Net, Profile};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ pub struct NewRun {
     pub locks: Locks,
     pub player_seed: u64,
     /// Orders of the deck on which plays are tried, 0 for none.
-    pub search: u64,
+    pub search: usize,
 }
 
 impl NewRun {
@@ -33,7 +33,7 @@ impl NewRun {
             keys.iter().map(read).collect()
         }
         let search = v.get("search");
-        if search.int_or(0u64)? > 1000 {
+        if search.int_or(0usize)? > 1000 {
             return Err(search.wrong("at most 1000"));
         }
         Ok(NewRun {
@@ -53,35 +53,30 @@ pub struct Player {
     net: Option<Arc<Net>>,
     run: NewRun,
     player: balatro_learn::Player,
-    search: Search,
 }
 
 impl Player {
     pub fn new(net: Option<Net>) -> Self {
         let net = net.map(Arc::new);
-        let (player, search) = Player::begin(&net, &NewRun::default());
+        let player = Player::begin(&net, &NewRun::default());
         Player {
             net,
             run: NewRun::default(),
             player,
-            search,
         }
     }
 
-    fn begin(net: &Option<Arc<Net>>, run: &NewRun) -> (balatro_learn::Player, Search) {
-        let config = Config::default();
+    fn begin(net: &Option<Arc<Net>>, run: &NewRun) -> balatro_learn::Player {
+        let mut config = Config::default();
+        config.samples.search = run.search;
         let profile = Profile {
             locks: run.locks.clone(),
         };
-        let seed = run.player_seed;
-        (
-            balatro_learn::Player::new(net.clone(), &config, profile, seed),
-            Search::new(run.search, config.samples, seed),
-        )
+        balatro_learn::Player::new(net.clone(), &config, profile, run.player_seed)
     }
 
     pub fn new_run(&mut self, run: NewRun) {
-        (self.player, self.search) = Player::begin(&self.net, &run);
+        self.player = Player::begin(&self.net, &run);
         self.run = run;
     }
 
@@ -93,7 +88,7 @@ impl Player {
         let Some(found) = self.player.decide(&view) else {
             return Ok(json!({ "action": null }));
         };
-        let mut decision = found.decision;
+        let decision = found.decision;
         let mut by = if found.opinion.is_some() {
             "network"
         } else {
@@ -103,11 +98,8 @@ impl Player {
             decision,
             Decision::Act(Action::Play(_) | Action::Discard(_))
         );
-        if hand
-            && self.run.search > 0
-            && let Some(better) = self.search.decide(&run)
-        {
-            (decision, by) = (Decision::Act(better), "search");
+        if hand && self.run.search > 0 {
+            by = "search";
         }
         let mut answer = json!({"action": answer::action(&decision), "by": by});
         let short = |x: f32| (f64::from(x) * 1e4).round() / 1e4;

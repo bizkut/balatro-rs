@@ -1,5 +1,5 @@
 use crate::{Config, Observation, Profile};
-use balatro_engine::{Appraiser, Choice, Decision, Engine, Samples, View, Weights};
+use balatro_engine::{Appraiser, Choice, Decision, Engine, Model, Samples, View, Weights};
 use balatro_exact::{Action, BlindKind, Phase, RunState};
 
 /// What a run waits for.
@@ -21,6 +21,7 @@ pub(crate) struct Seat {
     profile: Profile,
     hands: bool,
     judged: bool,
+    search: bool,
     /// The plays and discards of the last look at a hand.
     choices: Vec<Choice>,
 }
@@ -34,8 +35,8 @@ impl Seat {
             ..config.samples
         };
         let mut engine = Engine::new(&weights, config.samples, seed);
-        if let Some(model) = &config.model {
-            engine = engine.with_model(model.clone());
+        if config.model || config.judged {
+            engine = engine.with_model(Model::standard());
         }
         Seat {
             engine,
@@ -43,6 +44,7 @@ impl Seat {
             profile,
             hands: config.hands,
             judged: config.judged,
+            search: config.samples.search > 0,
             choices: Vec::new(),
         }
     }
@@ -55,6 +57,12 @@ impl Seat {
     fn is_open(&self, state: &RunState) -> bool {
         let leaf = state.blind.is_active(BlindKind::VerdantLeaf) && !state.jokers.is_empty();
         self.choices.len() > 1 || !state.consumables.is_empty() || leaf
+    }
+
+    /// What the engine finds with a search instead of a play or discard of the network, if it is wanted.
+    pub fn search(&mut self, view: &View) -> Option<Action> {
+        let found = self.search.then(|| self.engine.decide_hand(view));
+        found.flatten()
     }
 
     /// What the engine does without a network, and the chances to win after the actions that its model judged, best

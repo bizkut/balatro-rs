@@ -3,7 +3,6 @@
 use balatro_engine::{Appraiser, Engine, Model, Samples, View, Weights};
 use balatro_exact::*;
 use balatro_learn::{Config, *};
-use std::sync::Arc;
 
 fn quick() -> Samples {
     Samples {
@@ -142,7 +141,6 @@ fn disguised(run: &Run, seed: u64) -> Run {
 fn sees_nothing_hidden() {
     let mut pick = Pick(2);
     let mut hidden = 0;
-    let model = Arc::new(Model::new(4, 1).shaken(0.3, 2));
     for seed in 0..40 {
         let mut env = Env::new(
             &Config {
@@ -153,7 +151,7 @@ fn sees_nothing_hidden() {
         );
         let new = |seed| {
             let engine = Engine::new(&Weights::default(), quick(), seed);
-            let engine = engine.with_model(model.clone());
+            let engine = engine.with_model(Model::standard());
             (engine, Appraiser::new(&Weights::default(), quick(), seed))
         };
         let (mut one, mut two) = (new(seed), new(seed));
@@ -302,42 +300,4 @@ fn rewards_are_the_blinds_that_were_beaten() {
         }
     }
     assert!(losses > 0);
-}
-
-#[test]
-fn resampled_runs_look_the_same() {
-    let bosses = [
-        BlindKind::TheHouse,
-        BlindKind::TheFish,
-        BlindKind::CeruleanBell,
-        BlindKind::AmberAcorn,
-    ];
-    let mut pick = Pick(4);
-    let mut hidden = 0;
-    for (seed, boss) in (1u64..).zip(bosses) {
-        let mut run = Run::new(&format!("HIDDEN0{seed}"), &Options::default());
-        for kind in [
-            JokerKind::Joker,
-            JokerKind::JollyJoker,
-            JokerKind::HalfJoker,
-        ] {
-            run.grant_joker(kind, Edition::None);
-        }
-        run.blinds.next = Slot::Boss;
-        run.blinds.kinds[2] = boss;
-        run.step(Action::SelectBlind).expect("the boss");
-        while run.phase == Phase::Hand {
-            hidden += run.state.hand.iter().filter(|c| c.face_down).count();
-            hidden += run.state.jokers.iter().filter(|j| j.face_down).count();
-            let mut other = run.clone();
-            resample(&mut other, seed);
-            assert_ne!(run, other);
-            assert_eq!(View::new(&run), View::new(&other), "{boss:?}");
-            let mut all = Vec::new();
-            run.legal_actions(&mut all);
-            all.retain(|a| matches!(a, Action::Play(_) | Action::Discard(_)));
-            run.step(all[pick.below(all.len())]).expect("legal");
-        }
-    }
-    assert!(hidden > 10);
 }

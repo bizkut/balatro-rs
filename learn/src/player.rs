@@ -35,7 +35,8 @@ pub struct Move {
 }
 
 impl Player {
-    /// How the network was trained comes from the network. `seed` must not depend on hidden things of the run.
+    /// How the network was trained comes from the network. With `samples.search` the engine replaces its plays and discards
+    /// by better ones. `seed` must not depend on hidden things of the run.
     pub fn new(net: Option<Arc<Net>>, config: &Config, profile: Profile, seed: u64) -> Self {
         let config = config.clone();
         let config = match &net {
@@ -64,7 +65,19 @@ impl Player {
                 opinion: None,
                 judged: Vec::new(),
             }),
-            Look::Choose(seen) => think(net, &seen),
+            Look::Choose(seen) => {
+                let mut found = think(net, &seen)?;
+                let action = match &found.decision {
+                    Decision::Act(action @ (Action::Play(_) | Action::Discard(_))) => Some(*action),
+                    _ => None,
+                };
+                if action.is_some()
+                    && let Some(better) = self.seat.search(view)
+                {
+                    found.decision = Decision::Act(better);
+                }
+                Some(found)
+            }
             Look::Nothing => None,
         }
     }
