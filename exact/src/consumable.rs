@@ -93,6 +93,12 @@ impl Run {
     /// Uses a consumable that has already left its place. `targets` are positions in the hand; Death copies the
     /// rightmost of them.
     pub(crate) fn use_consumable(&mut self, kind: ConsumableKind, targets: u64) {
+        self.using = true;
+        self.apply_consumable(kind, targets);
+        self.using = false;
+    }
+
+    fn apply_consumable(&mut self, kind: ConsumableKind, targets: u64) {
         use ConsumableKind::*;
         let set = kind.info().set;
         match set {

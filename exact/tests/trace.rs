@@ -91,6 +91,14 @@ fn perform(run: &mut Run, v: &Value) -> Result<(), Illegal> {
             run.grant_dollars(number(&v["amount"]) as i64);
             return Ok(());
         }
+        ("grant_boss", _) => {
+            run.blinds.kinds[2] = BlindKind::from_key(key).expect("boss");
+            return Ok(());
+        }
+        ("grant_voucher", _) => {
+            run.grant_voucher(VoucherKind::from_key(key).expect("voucher"));
+            return Ok(());
+        }
         ("grant_ante", _) => {
             run.state.ante += number(&v["amount"]) as i32;
             return Ok(());
@@ -335,6 +343,9 @@ fn compare(run: &Run, v: &Value) -> Vec<String> {
         Phase::Over => "over",
     };
     diff.check("phase", ours, phase);
+    if let Some(won) = v["won"].as_bool() {
+        diff.check("won", run.won, won);
+    }
     diff.check(
         "next blind",
         &format!("{:?}", run.blinds.next)[..],

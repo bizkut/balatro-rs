@@ -208,6 +208,8 @@ pub struct Run {
     pub(crate) ecto_minus: i32,
     /// Different planets used, for Satellite.
     pub(crate) planets_used: u16,
+    /// A consumable is being used, which is a state of its own in the game.
+    pub(crate) using: bool,
 }
 
 /// `get_blind_amount`: chips for the small blind.
@@ -343,6 +345,7 @@ impl Run {
             juggled: 0,
             ecto_minus: 1,
             planets_used: 0,
+            using: false,
         };
         for (key, value) in deck {
             if let (true, Cfg::Str(voucher)) = (key.starts_with("voucher"), value) {
@@ -774,8 +777,7 @@ impl Run {
                 TagKind::Standard => PackKind::StandardMega1,
                 TagKind::Buffoon => PackKind::BuffoonMega1,
                 _ => {
-                    self.blinds.boss_rerolled = true;
-                    self.blinds.kinds[2] = self.next_boss();
+                    self.replace_boss();
                     continue;
                 }
             };
@@ -792,10 +794,16 @@ impl Run {
     }
 
     pub(crate) fn reroll_boss(&mut self) {
-        self.blinds.boss_rerolled = true;
         self.state.dollars -= 10;
-        self.blinds.kinds[2] = self.next_boss();
+        self.replace_boss();
         self.open_next_tag();
+    }
+
+    /// `reroll_boss`. Drawing the new boss marks the next blind for selection.
+    fn replace_boss(&mut self) {
+        self.blinds.boss_rerolled = true;
+        self.blinds.kinds[2] = self.next_boss();
+        self.blinds.states[self.blinds.next as usize] = BlindState::Select;
     }
 
     // Start of a round -------------------------------------------------------------------------------------------
@@ -1033,12 +1041,13 @@ impl Run {
 
     // Drawing ----------------------------------------------------------------------------------------------------
 
-    /// `CardArea:change_size` of the hand: more room is filled at once during a round.
+    /// `CardArea:change_size` of the hand: more room is filled at once during a round, but not by consumables.
     pub(crate) fn change_hand_size(&mut self, delta: i32) {
         self.state.hand_size += delta;
         if delta > 0
             && self.state.hand_size > 1
             && self.phase == Phase::Hand
+            && !self.using
             && !self.state.hand.is_empty()
         {
             self.draw_cards(delta as usize);
@@ -1769,7 +1778,12 @@ impl Run {
                 joker.cost = offer.cost;
                 self.gain_joker(joker);
             }
-            Item::Consumable(card) => self.add_consumable(card),
+            Item::Consumable(card) => {
+                self.add_consumable(Consumable {
+                    cost: offer.cost,
+                    ..card
+                });
+            }
             Item::Card(card) => self.gain_card(card),
         }
         self.state.dollars -= i64::from(offer.cost);
@@ -1790,7 +1804,7 @@ impl Run {
     }
 
     /// `Card:apply_to_run`.
-    fn apply_voucher(&mut self, kind: VoucherKind) {
+    pub(crate) fn apply_voucher(&mut self, kind: VoucherKind) {
         use VoucherKind::*;
         self.state.vouchers.insert(kind);
         let extra = number(kind.info().config, "extra", 0.0);

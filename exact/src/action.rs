@@ -1,7 +1,7 @@
 //! What a player can do.
 
 use crate::consumable::positions;
-use crate::data::{ConsumableKind, JokerKind, TagKind};
+use crate::data::{ConsumableKind, JokerKind, TagKind, VoucherKind};
 use crate::run::{Item, Phase, Run, Slot, Tag};
 use crate::{Edition, Hand};
 
@@ -231,6 +231,7 @@ impl Run {
                 }
                 self.release_consumable(card.kind);
                 self.refresh_debuffs();
+                self.check_disabled_blind();
                 self.check_empty();
             }
             Action::UsePack {
@@ -281,6 +282,12 @@ impl Run {
     /// Collects all legal actions except moving cards and jokers. With `source`, Death lists both directions.
     pub fn legal_actions(&self, actions: &mut Vec<Action>) {
         actions.clear();
+        if self.phase == Phase::Hand {
+            self.selections(1, 5, |cards| actions.push(Action::Play(cards)));
+            if self.state.discards_left > 0 {
+                self.selections(1, 5, |cards| actions.push(Action::Discard(cards)));
+            }
+        }
         let mut add = |action| {
             if self.is_legal(action) {
                 actions.push(action);
@@ -293,12 +300,7 @@ impl Run {
                 add(Action::SkipBlind);
                 add(Action::RerollBoss);
             }
-            Phase::Hand => {
-                self.selections(1, 5, |cards| add(Action::Play(cards)));
-                if self.state.discards_left > 0 {
-                    self.selections(1, 5, |cards| add(Action::Discard(cards)));
-                }
-            }
+            Phase::Hand => {}
             Phase::CashOut => add(Action::CashOut),
             Phase::Shop => {
                 add(Action::LeaveShop);
@@ -403,6 +405,11 @@ impl Run {
     /// Adds a tag as if a blind had been skipped for it; `hand` is for Orbital Tags.
     pub fn grant_tag(&mut self, kind: TagKind, hand: Option<Hand>) {
         self.add_tag(Tag { kind, hand });
+    }
+
+    /// Applies a voucher without buying it.
+    pub fn grant_voucher(&mut self, kind: VoucherKind) {
+        self.apply_voucher(kind);
     }
 
     pub fn grant_dollars(&mut self, dollars: i64) {
