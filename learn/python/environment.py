@@ -23,7 +23,7 @@ class Settings(c.Structure):
         ("blind_reward", c.c_float),
         ("win_reward", c.c_float),
         ("judged", c.c_uint32),
-        ("model", c.c_char_p),
+        ("model", c.c_uint32),
     ]
 
 
@@ -38,11 +38,11 @@ def settings(
     blind_reward=0.02,
     win_reward=1.0,
     most_decisions=1000,
-    model=None,
+    model=True,
     judged=False,
 ):
-    """`samples`: draw, outlook, order, plays, plays_filled and luck of the engine in a hand, 0 for the usual. `model`: file with
-    which the engine judges win chances; `judged`: whether the network sees them."""
+    """`samples`: draw, outlook, order, plays, plays_filled and luck of the engine in a hand, 0 for the usual. `model`: whether the
+    engine decides between two rounds with its model of the chance to win; `judged`: whether the network sees what it thinks."""
     return Settings(
         DECKS.index(deck),
         stake,
@@ -55,7 +55,7 @@ def settings(
         blind_reward,
         win_reward,
         int(judged),
-        str(model).encode() if model else None,
+        int(model),
     )
 
 
@@ -122,8 +122,6 @@ class Environments:
         own = [self.advice, self.rewards, self.ends, self.finals]
         self.arrays = Arrays(*(a.ctypes.data for a in [*self.seen.values(), *own]))
         self.pointer = LIB.learn_new(c.byref(options), count, threads, seed, c.byref(self.arrays))
-        if not self.pointer:
-            raise OSError("cannot read the model of the engine")
 
     def teach(self, on):
         LIB.learn_teach(self.pointer, int(on), c.byref(self.arrays))

@@ -2,9 +2,8 @@ use crate::observe::{ACTIONS, Observation};
 use crate::random::Random;
 use crate::seat::{Look, Seat};
 use crate::{Net, Profile, Unlocks};
-use balatro_engine::{Decision, Model, Samples, View};
+use balatro_engine::{Decision, Samples, View};
 use balatro_exact::{Options, Phase, Run, Slot};
-use std::sync::Arc;
 
 /// Settings of the training environment.
 #[derive(Clone, Debug)]
@@ -14,9 +13,9 @@ pub struct Config {
     pub unlocks: Unlocks,
     /// Let the network choose among the engine's plays and discards, and use or sell things during a hand.
     pub hands: bool,
-    /// Win chances that the engine judges for what can be done between two rounds. With it the engine is a better teacher.
-    pub model: Option<Arc<Model>>,
-    /// Whether the network sees these chances, which takes time.
+    /// Whether the engine decides between two rounds with its model of the chance to win, which makes it a better teacher.
+    pub model: bool,
+    /// Whether the network sees what this model thinks of every action, which takes time.
     pub judged: bool,
     /// Sample counts of the engine.
     pub samples: Samples,
@@ -30,8 +29,6 @@ pub struct Config {
     pub most_decisions: u32,
     /// Ask the engine what it would do at every decision, which takes time.
     pub teach: bool,
-    /// Orders of the deck on which hands are tried in evaluations, 0 to leave them to the engine.
-    pub search: u64,
 }
 
 impl Config {
@@ -52,7 +49,7 @@ impl Default for Config {
             options: Options::default(),
             unlocks: Unlocks::Random,
             hands: false,
-            model: None,
+            model: true,
             judged: false,
             samples: Samples::default(),
             measure: 16,
@@ -60,7 +57,6 @@ impl Default for Config {
             win_reward: 1.0,
             most_decisions: 1000,
             teach: false,
-            search: 0,
         }
     }
 }

@@ -66,7 +66,19 @@ fn compare(run: &mut Run, net: Option<Net>, locks: &Locks, seed: u64, most: usiz
             expected.opinion.is_none(),
             "{name}"
         );
-        assert!(!alone || answer["win"].is_null());
+        if alone {
+            let judged = expected.judged.iter().map(|(_, win)| f64::from(*win));
+            let most = judged.fold(f64::NEG_INFINITY, f64::max);
+            let win = answer["win"].as_f64();
+            assert_eq!(win.is_some(), !expected.judged.is_empty(), "{name}");
+            assert!(win.is_none_or(|win| win < most + 1e-3), "{name}");
+            for other in answer["alternatives"].as_array().into_iter().flatten() {
+                assert!(
+                    other["win"].is_number() && other["action"].is_object(),
+                    "{name}"
+                );
+            }
+        }
         if let Some(opinion) = expected.opinion {
             let win = answer["win"].as_f64().expect("a chance");
             assert!((win - f64::from(opinion.win)).abs() < 1e-3, "{name}");

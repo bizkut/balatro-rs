@@ -63,27 +63,32 @@ The teacher and all values of items come from the `balatro-engine` that is linke
 start. A network fits only the observation it was trained with: when `observe.rs` or the engine's measurements change,
 train again.
 
-## First measurements
+## Measurements
 
-Red Deck, White Stake, held-out seeds that were used for nothing else, always the most probable action, 95 % intervals.
-Mac mini with M4 Pro, 4 threads and the graphics chip, while other programs were running.
+Red Deck, White Stake, held-out seeds that were used to choose nothing, always the most probable action, 95 % intervals.
+Mac with M4 Pro, 4 threads and the graphics chip, while other programs were running.
 
 | | runs | won | average ante |
 | --- | --- | --- | --- |
-| engine of the first trial | 2000 | 16.95% (15.4 to 18.7) | 6.38 |
-| after imitating it, 6 minutes | 2000 | 15.45% (13.9 to 17.1) | 6.27 |
+| first trial: engine without a model | 2000 | 16.95% (15.4 to 18.7) | 6.38 |
 | after 38 minutes of PPO, 101,000 runs | 2000 | 75.35% (73.4 to 77.2) | 8.23 |
-| the same network, random unlocks | 1000 | 77.20% (74.5 to 79.7) | 8.28 |
-| better engine of the second trial | 1000 | 37.50% (34.6 to 40.5) | 7.15 |
-| `--hands` after 12 minutes, 24,600 runs in all | 1000 | 58.50% (55.4 to 61.5) | 7.83 |
+| now, random unlocks: engine with its model | 2000 | 77.50% (75.6 to 79.3) | 8.30 |
+| `--hands`, 14 minutes in all, 30,000 runs | 2000 | 83.50% (81.8 to 85.1) | 8.44 |
 
-With `--search 16` the network of the first trial won 80.6% instead of 75.0% of the same 500 runs (+5.6 +- 3.7), so the
-engine's hands cost about five points. That is what `--hands` is for.
+What was tried for the speed of learning, 2,000 development seeds each, one training per setting:
 
-A long training would be:
+| | won |
+| --- | --- |
+| 5 minutes from the same network: 2 epochs, 16 bits | 72.4% |
+| 2 epochs, 32 bits, 20 % fewer decisions | 72.6% |
+| 1 epoch, 16 bits | 68.4% |
+| 10 minutes from nothing: the engine's model is only the teacher | 83.5% |
+| the network also sees what the model thinks (`--judged`), half as many decisions | 77.4% |
+
+A long training:
 
 ```bash
-learn/train.sh start DIR --hands --imitate 3e6 --anneal 1.5e8 --evaluate-minutes 30 --evaluate-runs 1000
+learn/train.sh start DIR --hands --imitate 1e6 --anneal 1.5e8 --evaluate-minutes 30 --evaluate-runs 1000
 ```
 
 ## Tests

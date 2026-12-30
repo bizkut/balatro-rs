@@ -172,6 +172,9 @@ Actions are those of `snapshot.action`, with positions that count from 1:
 - `probability`: how much the network prefers this action. `alternatives`: up to two others, most probable first.
 - `win`: the network's estimate of the chance to win the run from here, 0 to 1. During hands that the engine plays it is
   missing.
+- Without a network, between two rounds `win` is the chance after this action that the engine's model expects, and every
+  alternative has its own `win` instead of a `probability`: `{"action": {"act": "reroll"}, "win": 0.58}`. During a hand
+  both are missing.
 - `score`, only for `play` (without `hand`, `low` and `high` when all its cards lie face down): `{"hand": "Flush", "low": 1200, "high": 1500, "needed": 2000}`. Points of this play without and
   with luck, counting only cards that can be seen, and what is still needed for the blind.
 - `"action": null` when nothing is possible any more.
