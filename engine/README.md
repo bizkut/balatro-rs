@@ -23,18 +23,29 @@ rounds, and rules with the exact scorer play the hands.
 `src/value.rs` describes the run as it would be after an action in about 700 numbers: how the scores of 24 sampled hands,
 measured with the exact scorer, compare with what the next blind, the boss and the last ante need; money; jokers and how
 far they have grown; vouchers, tags, consumables, hand levels and the deck; and a pack or new cards that are about to be
-opened. The model is linear in them, with weights that change over the run, and gives the logarithm of the odds to win.
+opened. A linear model and 16 hidden units
+turn them, with weights that change over the run, into the logarithm of the odds to win.
 The engine takes the action with the best odds.
 
 The weights are in `src/model.bin` and were fitted to nothing but the results of runs that the engine played itself:
 
 ```bash
 learn=target/release/learn
-$learn play d0.bin --runs 30000 --first 10001 --shake 6 --curious 0.05                    # the rules
+$learn play d0.bin --runs 30000 --first 10001 --shake 6 --curious 0.05                      # the rules: 20% won
 $learn fit m0.bin d0.bin --hidden 0
-$learn play d1.bin --runs 30000 --first 50001 --model m0.bin --shake 0.25 --curious 0.02  # the first model
+$learn play d1.bin --runs 30000 --first 50001 --model m0.bin --shake 0.25 --curious 0.02
 $learn fit m1.bin d0.bin d1.bin --hidden 0 --decay 1e-2 --epochs 3 --trust 0.85
+$learn play d2.bin --runs 20000 --first 100001 --model m1.bin --shake 0.07 --curious 0.01
+$learn play d3.bin --runs 40000 --first 200001 --model m1.bin --shake 0.2 --curious 0.02
+$learn fit m2.bin d2.bin d3.bin --hidden 0 --decay 1e-2 --epochs 3 --trust 0.85
+$learn play d4.bin --runs 50000 --first 300001 --model m2.bin --shake 0.15 --curious 0.015
+$learn fit m3.bin d2.bin d3.bin d4.bin --hidden 16 --rate 0.0007 --decay 3e-2 --epochs 4 --trust 0.75
 ```
+
+The whole takes less than two hours with 4 threads. The hands were improved between `d2` and `d3`, so it does not give exactly
+the same file again. What helps: wide exploration (data of a good player who tries little made the next model worse), and
+a hidden layer only once there are more than 100,000 runs. A further round of 60,000 runs gained nothing measurable
+(+0.2 +- 1.3 points).
 
 `--shake` gives every run random tastes, so that the data tell what else could have been done; `--curious` skips blinds
 at random. With `--trust` a state also learns from how later states of its run are judged, which has less luck in it than
@@ -61,16 +72,21 @@ changes of the hand play are worth. `study` writes one line per blind to find ou
 
 Red Deck, White Stake, 95 % intervals, on seeds that were used for nothing before:
 
-| | runs | won | average ante | runs/s, 4 threads |
+| | runs | won | average ante | runs/s, 3 threads |
 | --- | --- | --- | --- | --- |
-| first engine, the rules of the Lua engine | 5000 | 15.7% (14.7 to 16.7) | 6.31 | 103 |
-| standard model and better hands, the same seeds | 5000 | 79.4% (78.3 to 80.5) | 8.40 | 33 |
-| the same with the locks of a new profile | 2000 | 76.6% (74.6 to 78.4) | 8.24 | 36 |
-| the same with random unlocks | 2000 | 78.1% (76.2 to 79.9) | 8.31 | 35 |
+| first engine, the rules of the Lua engine | 5000 | 16.3% (15.3 to 17.4) | 6.38 | 63 |
+| the same rules with better weights and hands, `--model none` | 4000 (others) | 38.8% (37.3 to 40.3) | | |
+| standard model and better hands | 5000 | 86.0% (85.0 to 86.9) | 8.53 | 31 |
+| the same with the locks of a new profile | 2000 | 83.9% (82.2 to 85.5) | 8.43 | |
+| the same with random unlocks | 2000 | 84.8% (83.1 to 86.3) | 8.48 | |
+
+With `--samples search=16` it won 87.6% instead of 86.8% of 1000 runs (+0.8 +- 2.1), at 0.8 instead of 0.08 seconds per run.
+Of the runs that are still lost, 93% end at a boss, 36% in ante 8, and every fifth against Violet Vessel, which needs three
+times the chips of other bosses; in a quarter of them less than a tenth of the chips was missing.
 
 All wins of the last two rows were repeated by the simulator alone. The model was fitted with everything unlocked. The
-rule-based player `expert/` of [BalatroAI](https://github.com/alex-furrier/BalatroAI), whose documents gave some of the
-ideas, won 31.2% (28.4 to 34.1) of 1000 runs in its own simulator with everything unlocked.
+rule-based player `expert/` of [BalatroAI](https://github.com/alex-furrier/BalatroAI), from which ideas but no code or
+tables were taken, won 31.2% (28.4 to 34.1) of 1000 runs in its own simulator with everything unlocked.
 
 ## Fair play
 
