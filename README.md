@@ -1,6 +1,10 @@
 # balatro-rs
 
-A toolbox of Rust crates for [Balatro](https://www.playbalatro.com/)
+A toolbox of Rust crates for [Balatro](https://www.playbalatro.com/).
+
+This is a fork of [evanofslack/balatro-rs](https://github.com/evanofslack/balatro-rs). It adds an exact simulator of
+Balatro 1.0.1o, two players that win most runs, everything needed to train a stronger one on a Mac, and a library with
+which the real game can use them.
 
 ## Features
 
@@ -9,13 +13,35 @@ A toolbox of Rust crates for [Balatro](https://www.playbalatro.com/)
 - byte-accurate port of the game's actual seed/RNG algorithm
 - TUI for playing core game, CLIs for various other functionlity
 
+- complete runs with the exact rules of 1.0.1o: all jokers, decks, stakes, tags, bosses and vouchers ([`exact`](exact))
+- a player without a neural network that wins about 86% of runs ([`engine`](engine))
+- a learned player and its trainer for Apple silicon ([`learn`](learn))
+- a C library for the real game ([`bridge`](bridge))
+
+## Players
+
+Red Deck, White Stake, complete runs in [`exact`](exact), on seeds that were not used for training or tuning. The
+players see only what a person would see: no seed, no order of the deck, no face-down cards.
+
+| Player | Unlocked | Runs | Won (95% interval) |
+| --- | --- | --- | --- |
+| first rule-based engine | everything | 5,000 | 15.7% (14.7 to 16.7) |
+| [`engine`](engine) today | everything | 2,000 | 86.3% (84.7 to 87.7) |
+| [`learn`](learn), 14 minutes of training with an earlier engine as teacher | random part | 2,000 | 83.5% (81.8 to 85.1) |
+
+Results of the real game, through [`bridge`](bridge), with the locks of a new profile: a network after 10 minutes of
+training won 25 of 30 runs, the engine of that time 21 of 30. Other decks and stakes can be played, but nothing was
+trained or measured for them yet.
+
 ## Crates
 
 | Crate                                 | What it does                                                                                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`core`](core) (package `balatro-rs`) | The rules engine: scoring, playing/discarding, blinds, shop, jokers/tarots/planets. Exposes an exhaustive move generator, meant as a base for simulation and reinforcement learning. |
 | [`exact`](exact) (package `balatro-exact`) | Complete runs of Balatro 1.0.1o with every joker, deck, stake, tag and boss, checked state by state against the real game. Separate from `core`. |
-| [`engine`](engine) (package `balatro-engine`) | A rule-based player on top of `exact`, and a tuner that compares its settings over thousands of runs. |
+| [`engine`](engine) (package `balatro-engine`) | A player on top of `exact`: exact scoring for hands, a small fitted model for shops, packs and blinds. With a tuner that compares settings over thousands of runs. |
+| [`learn`](learn) (package `balatro-learn`) | A neural network that chooses strategy and hands, its trainer (PPO with MLX, Apple silicon) and inference in plain Rust. |
+| [`bridge`](bridge) (package `balatro-bridge`) | A shared library with a C interface, with which the real game asks `engine` or a trained network what to do. |
 | [`balatro-types`](balatro-types)      | Neutral vocabulary shared by everything, pure data, no behavior. `Card`, `Jokers`, `Tarot`, `Voucher`, etc.                                                                          |
 | [`balatro-jkr`](balatro-jkr)          | Codec for Balatro's `.jkr` save-file container format.                                                                                                                               |
 | [`balatro-profile`](balatro-profile)  | Reads real save/profile files into typed structs (using `balatro-jkr` + `balatro-types`).                                                                                            |
@@ -25,7 +51,43 @@ A toolbox of Rust crates for [Balatro](https://www.playbalatro.com/)
 | [`tui`](tui) (`balatro-tui`)          | Full ratatui-based terminal UI over `core::Game`.                                                                                                                                    |
 | [`pylatro`](pylatro)                  | PyO3 Python bindings over `core`, for scripting and RL experimentation.                                                                                                              |
 
-## Example
+## Playing and measuring
+
+```bash
+# the engine plays 2,000 runs and prints how many it won
+cargo run --release -p balatro-engine -- --runs 2000
+
+# compare two settings on the same seeds
+cargo run --release -p balatro-engine -- --runs 2000 --model none --vs-model standard
+```
+
+## Training a model
+
+Needs a Mac with Apple silicon, [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/). The game itself is not
+needed. `DIR` is any folder outside of the repository; it gets the checkpoints, the log and a copy of the program.
+
+```bash
+# 1. Start. It first copies the engine, then improves by playing. Runs in the background until it is stopped.
+learn/train.sh start DIR --hands --imitate 1e6 --anneal 1.5e8 --evaluate-minutes 30 --evaluate-runs 1000
+
+# 2. Watch, and choose how much of the computer it may use. Both work while it trains.
+learn/train.sh log DIR
+learn/train.sh day DIR        # 2 threads, the graphics chip rests half of the time
+learn/train.sh night DIR      # 6 threads, no rest
+
+# 3. Stop whenever you like; it saves first. The same start command goes on.
+learn/train.sh stop DIR
+learn/train.sh start DIR
+
+# 4. Measure it on seeds that were never used, next to the engine.
+learn/train.sh evaluate DIR --runs 2000 --unlocks random
+```
+
+The best network so far is `DIR/best/net.bin`. After some 15 minutes a network wins over 80% of runs. How far a long
+training gets has not been measured yet. [`learn/README.md`](learn/README.md) explains the files, the reward, all
+options, training for other decks and stakes, and how to use the network in the real game.
+
+## Example of `core`
 
 ```rust
 use balatro_rs::{action::Action, game::Game};

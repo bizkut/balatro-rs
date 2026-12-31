@@ -63,6 +63,51 @@ The teacher and all values of items come from the `balatro-engine` that is linke
 start. A network fits only the observation it was trained with: when `observe.rs` or the engine's measurements change,
 train again.
 
+## A training step by step
+
+1. **Install** Rust and uv. The first start builds the program and makes a Python environment in
+   `~/.cache/balatro-learn/venv` (`BALATRO_LEARN_VENV` changes the place).
+2. **Try it** for a few minutes. This checks the whole way, not how good it gets:
+
+   ```bash
+   learn/train.sh start ~/balatro-training/test --hands --minutes 5 --imitate 2e5
+   learn/train.sh log ~/balatro-training/test
+   ```
+3. **Start the long training**:
+
+   ```bash
+   learn/train.sh start ~/balatro-training/white --hands --imitate 1e6 --anneal 1.5e8 --evaluate-minutes 30 --evaluate-runs 1000
+   ```
+
+   `--imitate` is how many decisions it copies from the engine first. `--anneal` is how long it keeps trying unusual
+   moves; it should be near the length of the training in decisions. Without `--hands` the network leaves the plays and
+   discards to the engine.
+4. **Watch** `evaluated_wins` in `log.jsonl`, not the win rate of the training runs, which explore. Results of 1,000 runs
+   move by some 2 points by chance, so look at several.
+5. **Measure** when it no longer improves: `learn/train.sh evaluate DIR --runs 5000 --unlocks random`. Add
+   `--net DIR/best/net.bin` for the best checkpoint instead of the last one.
+
+### Other decks and stakes
+
+`--deck blue --stake 3` at the start trains for one deck and one stake (1 White to 8 Gold); `evaluate` needs the same
+options. `--init OTHER/best --imitate 0` starts with the weights of another training. The network sees deck and stake,
+but only Red Deck on White Stake has been trained and measured so far.
+
+### Unlocked items
+
+By default a quarter of the runs have everything unlocked, a quarter the locks of a new profile, and the rest a random part.
+The network is told what is locked. `--unlocks all` or `fresh` trains for one kind only.
+
+### In the real game
+
+```bash
+bridge/build.sh FOLDER                  # libbalatro.dylib
+cp DIR/best/net.bin FOLDER/network.bin
+```
+
+Library and network must come from the same version of the code; `DIR/program/libbalatro.dylib` always fits the networks in
+`DIR`. [`bridge/README.md`](../bridge/README.md) describes the C interface and the state it needs.
+
 ## Measurements
 
 Red Deck, White Stake, held-out seeds that were used to choose nothing, always the most probable action, 95 % intervals.
