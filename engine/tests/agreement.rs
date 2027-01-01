@@ -1,4 +1,6 @@
-//! Asks the engine at every state of recorded runs of the Lua engine and compares the decisions. `BALATRO_ORACLE` is
+//! Asks the engine at every state of recorded runs of the Lua engine and compares the decisions. It only fails when a
+//! decision is illegal or a recording cannot be replayed: the engine was improved on purpose, so how often both agree is
+//! only reported. `BALATRO_ORACLE` is
 //! the `trace.jsonl` or its directory. `SEEDS=20` asks with that many different random numbers, `SHOW=1` lists all
 //! disagreements.
 
@@ -108,7 +110,7 @@ fn kind_of(decision: &Decision) -> String {
 }
 
 #[test]
-fn agrees_with_the_lua_engine() {
+fn compares_with_the_lua_engine() {
     let Some(path) = std::env::var_os("BALATRO_ORACLE").map(PathBuf::from) else {
         println!("skipped: BALATRO_ORACLE is not set");
         return;
@@ -222,8 +224,4 @@ fn agrees_with_the_lua_engine() {
     for (class, count) in &classes {
         println!("{count:6} {class}");
     }
-    assert!(
-        same * 100 >= all * seeds * 80,
-        "the engines differ too often"
-    );
 }

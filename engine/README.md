@@ -103,7 +103,8 @@ search deals the cards that nobody has seen anew for every try. The engine has i
 BALATRO_ORACLE=/path/to/trace.jsonl SEEDS=30 SHOW=1 cargo test --release -p balatro-engine --test agreement -- --nocapture
 ```
 
-The rules were improved on purpose since then, so the numbers only tell how far they have moved away. Sampling makes close decisions random, in both engines. The last column of the table says how often two engines with
+The rules were improved on purpose since then, so the numbers only tell how far they have moved away, and the
+test fails only when a decision is illegal. Sampling makes close decisions random, in both engines. The last column of the table says how often two engines with
 different random numbers agree; when the Lua engine agrees as often, only its random numbers are different.
 
 ## Differences from the Lua engine
