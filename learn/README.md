@@ -25,7 +25,8 @@ the next one that is beaten. Nothing is paid for money, jokers or anything else.
 
 ## Training
 
-Needs macOS on Apple silicon, Rust and [uv](https://docs.astral.sh/uv/).
+Needs macOS on Apple silicon, Rust and [uv](https://docs.astral.sh/uv/). It also starts on Linux (glibc 2.39 or newer, such
+as Ubuntu 24.04), where MLX uses an NVIDIA graphics card; this was only tried without one, so its speed is unknown.
 
 ```bash
 learn/train.sh start DIR                         # in the background, until it is stopped
@@ -119,6 +120,8 @@ Mac with M4 Pro, 4 threads and the graphics chip, while other programs were runn
 | after 38 minutes of PPO, 101,000 runs | 2000 | 75.35% (73.4 to 77.2) | 8.23 |
 | now, random unlocks: engine with its model | 2000 | 77.50% (75.6 to 79.3) | 8.30 |
 | `--hands`, 14 minutes in all, 30,000 runs | 2000 | 83.50% (81.8 to 85.1) | 8.44 |
+| the long training below, 7 h 20 min, 386 million decisions, random unlocks | 10000 | **95.46%** (95.0 to 95.9) | 8.86 |
+| the engine with its model on the same seeds | 10000 | 84.74% (84.0 to 85.4) | 8.48 |
 
 What was tried for the speed of learning, 2,000 development seeds each, one training per setting:
 
@@ -129,6 +132,9 @@ What was tried for the speed of learning, 2,000 development seeds each, one trai
 | 1 epoch, 16 bits | 68.4% |
 | 10 minutes from nothing: the engine's model is only the teacher | 83.5% |
 | the network also sees what the model thinks (`--judged`), half as many decisions | 77.4% |
+
+The long training stopped getting better after about 4 hours. Its network plays hands better without the search: on the same
+1,500 runs an earlier checkpoint won 93.9% without and 90.9% with `--search 16`.
 
 A long training:
 
