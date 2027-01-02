@@ -42,7 +42,8 @@ python_environment() {
 if [ "$command" = test ]; then
     build
     python_environment "$here"
-    exec "$venv/bin/python" "$here/python/test_model.py"
+    # On NVIDIA, MLX multiplies less exactly unless told otherwise.
+    MLX_ENABLE_TF32=0 exec "$venv/bin/python" "$here/python/test_model.py"
 fi
 [ $# -ge 1 ] || usage
 mkdir -p "$1"

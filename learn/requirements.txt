@@ -1,3 +1,5 @@
 mlx==0.33.0; sys_platform == "darwin"
 mlx[cuda12]==0.33.0; sys_platform == "linux"
+# MLX compiles for the graphics card while it runs and needs these headers.
+nvidia-cuda-runtime-cu12==12.9.79; sys_platform == "linux"
 numpy==2.6.0

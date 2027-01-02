@@ -26,7 +26,8 @@ the next one that is beaten. Nothing is paid for money, jokers or anything else.
 ## Training
 
 Needs macOS on Apple silicon, Rust and [uv](https://docs.astral.sh/uv/). It also starts on Linux (glibc 2.39 or newer, such
-as Ubuntu 24.04), where MLX uses an NVIDIA graphics card; this was only tried without one, so its speed is unknown.
+as Ubuntu 24.04), where MLX uses an NVIDIA graphics card. An RTX PRO 4500 with 28 vCPUs was not faster than a Mac with M4 Pro: 13,000 to
+14,000 decisions per second, with the card busy a third of the time. The training would need larger batches to use it.
 
 ```bash
 learn/train.sh start DIR                         # in the background, until it is stopped
