@@ -490,7 +490,8 @@ class Training:
                     stopped=(ends == 3).mean(),
                 )
             busy = {k: v / seconds for k, v in spent.items()}
-            busy["memory"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**30
+            unit = 1 if sys.platform == "darwin" else 1024  # Linux counts in KB
+            busy["memory"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit / 2**30
             busy["metal"] = (mx.get_active_memory() + mx.get_cache_memory()) / 2**30
             self.log(runs=state["runs"], speed=n * args.steps / seconds, **results, **busy)
             spent = dict.fromkeys(spent, 0.0)

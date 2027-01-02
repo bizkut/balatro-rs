@@ -28,6 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$PATH:$HOME/.cargo/bin"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$here/../target}"
 venv="${BALATRO_LEARN_VENV:-$HOME/.cache/balatro-learn/venv}"
+[ "$(uname)" = Darwin ] && library=libbalatro_learn.dylib || library=libbalatro_learn.so
 
 build() {
     nice -n 19 cargo build --release -q -j 4 --manifest-path "$here/Cargo.toml"
@@ -58,7 +59,7 @@ install_program() {
     build
     rm -rf "$program.new"
     mkdir -p "$program.new"
-    cp "$CARGO_TARGET_DIR/release/libbalatro_learn.dylib" "$CARGO_TARGET_DIR/release/strategy" "$program.new/"
+    cp "$CARGO_TARGET_DIR/release/$library" "$CARGO_TARGET_DIR/release/strategy" "$program.new/"
     cp -R "$here/python" "$here/requirements.txt" "$program.new/"
     rm -rf "$program.new/python/__pycache__"
     (
@@ -74,7 +75,7 @@ install_program() {
 # Starts the training again when it crashes, unless it does so again and again.
 supervise() {
     local crashes=0
-    export BALATRO_LEARN_LIB="$program/libbalatro_learn.dylib" BALATRO_LEARN_STARTED
+    export BALATRO_LEARN_LIB="$program/$library" BALATRO_LEARN_STARTED
     BALATRO_LEARN_STARTED=$(date +%s)
     while :; do
         local began=$SECONDS code=0
